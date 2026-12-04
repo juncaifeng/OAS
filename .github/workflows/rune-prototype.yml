@@ -1,0 +1,54 @@
+name: Rune prototype
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "prototype/rune-dashboard/**"
+      - ".github/workflows/rune-prototype.yml"
+  pull_request:
+    paths:
+      - "prototype/rune-dashboard/**"
+      - ".github/workflows/rune-prototype.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rune-prototype-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  snap:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: prototype/rune-dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: prototype/rune-dashboard
+          shared-key: rune-dashboard
+          cache-on-failure: true
+      - name: Render dashboard headlessly
+        run: cargo run -- --snap target/dashboard.png
+      - name: Build release
+        run: cargo build --release
+      - name: Report binary size
+        run: |
+          $debug = Get-Item target/debug/rune-dashboard.exe
+          $release = Get-Item target/release/rune-dashboard.exe
+          "debug:   {0:N1} MB" -f ($debug.Length / 1MB)
+          "release: {0:N1} MB" -f ($release.Length / 1MB)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rune-dashboard
+          path: prototype/rune-dashboard/target/dashboard.png
+          if-no-files-found: error
