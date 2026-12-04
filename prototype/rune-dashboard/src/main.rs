@@ -147,10 +147,9 @@ const HOURLY: [u32; 24] = [
 
 fn hourly_chart(t: &tok::Theme, dark: bool) -> El {
     let peak = HOURLY.iter().copied().max().unwrap_or(1).max(1);
-    let mut bars = row().w_full().h(132.0).items_end().gap(4.0);
+    let mut bars = row().w_full().grow(1.0).min_h(0.0).items_end().gap(4.0);
     for (hour, count) in HOURLY.iter().enumerate() {
         let ratio = *count as f32 / peak as f32;
-        let height = if *count == 0 { 2.0 } else { 4.0 + ratio * 120.0 };
         let fill = if *count > 0 && *count == peak {
             accent()
         } else if *count > 0 {
@@ -166,7 +165,14 @@ fn hourly_chart(t: &tok::Theme, dark: bool) -> El {
                 .justify_end()
                 .items_center()
                 .gap(4.0)
-                .child(el().w_full().h(height).radius(3.0).fill(fill))
+                .child(
+                    el()
+                        .w_full()
+                        .h_frac(if *count == 0 { 0.01 } else { 0.06 + ratio * 0.86 })
+                        .min_h(2.0)
+                        .radius(3.0)
+                        .fill(fill),
+                )
                 .child(
                     text(label)
                         .font(mono(8.0, 400.0))
@@ -215,14 +221,14 @@ fn donut(t: &tok::Theme) -> El {
                 .gap(6.0)
                 .child(
                     el()
-                        .size(112.0, 112.0)
-                        .radius(56.0)
-                        .border(16.0, oklch(0.7, 0.14, 30.0))
+                        .size(96.0, 96.0)
+                        .radius(48.0)
+                        .border(14.0, oklch(0.7, 0.14, 30.0))
                         .center()
                         .child(
                             el()
-                                .size(80.0, 80.0)
-                                .radius(40.0)
+                                .size(68.0, 68.0)
+                                .radius(34.0)
                                 .fill(t.card),
                         ),
                 )
@@ -347,6 +353,7 @@ fn view(_s: &State, _cx: &mut Cx<State>) -> El {
         .child(
             row()
                 .w_full()
+                .h(260.0)
                 .gap(10.0)
                 .child(hourly_chart(&t, true))
                 .child(donut(&t)),
@@ -365,7 +372,7 @@ fn view(_s: &State, _cx: &mut Cx<State>) -> El {
 fn main() {
     rune::run(AppSpec::new(
         "OAS Dashboard Prototype",
-        (1280.0, 720.0),
+        (1280.0, 840.0),
         State::default,
         view,
     ));
