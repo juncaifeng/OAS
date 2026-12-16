@@ -762,7 +762,7 @@ class Script:
             time.sleep(2)
             return True
 
-        if key == 'realmraid' and getattr(cfg, 'sync_break', True):
+        if key == 'realm_raid' and getattr(cfg, 'sync_break', True):
             if self._team_last_task == task and self._team_last_epoch == epoch:
                 self._loop_sleep(5)
                 return True
