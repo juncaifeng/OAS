@@ -262,5 +262,13 @@
   "schedule_window_end_help": "窗口结束时间（HH:MM）",
   "schedule_window_lead_help": "窗口开始前 N 分钟中断轮询",
   "schedule_window_note_help": "备注",
-  "schedule_mode_help": "time = 按 next_run 定时调度；loop = 按当前任务列表顺序循环，探针阻塞队列"
+  "schedule_mode_help": "time = 按 next_run 定时调度；loop = 按当前任务列表顺序循环，探针阻塞队列",
+  "TeamConfig": "队伍协同",
+  "team_role_help": "本实例在队伍中的角色：leader 队长、member 队员、none 关闭",
+  "team_code_help": "队伍码；留空时队长用自己配置名，队员用队长配置名",
+  "team_leader_config_help": "队员要跟随的队长实例配置名",
+  "team_follow_leader_help": "队员跟随队长当前任务",
+  "team_sync_break_help": "队长打单人突破时队员也同步打突破",
+  "team_auto_accept_help": "队员自动接受邀请",
+  "team_invite_wait_help": "队长持续邀请直到队员进队的最长等待（分钟）"
 }

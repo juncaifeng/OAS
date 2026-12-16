@@ -97,6 +97,15 @@
     },
     "scheduled": {
       "windows": []
+    },
+    "team": {
+      "role": "none",
+      "team_code": "",
+      "leader_config": "",
+      "follow_leader": true,
+      "sync_break": true,
+      "auto_accept_invite": true,
+      "invite_wait_minutes": 30
     }
   },
   "restart": {

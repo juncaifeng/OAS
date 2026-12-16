@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { api } from "@/lib/api"
-import type { DeviceOptions, DeviceStatus, DeviceWindow } from "@/types"
+import type { DeviceBindingInfo, DeviceOptions, DeviceStatus, DeviceWindow } from "@/types"
 
 interface DeviceViewProps {
   instance: string
@@ -26,11 +26,14 @@ export function DeviceView({ instance, onRestart, status, statusError, refreshSt
   const [frameUrl, setFrameUrl] = useState<string>()
   const [frameBusy, setFrameBusy] = useState(false)
   const [frameError, setFrameError] = useState<string>()
+  const [bindings, setBindings] = useState<DeviceBindingInfo[]>([])
 
   const loadOptions = useCallback(async () => {
     if (!instance) return
     try {
-      setOptions(await api.deviceOptions(instance))
+      const [nextOptions, nextBindings] = await Promise.all([api.deviceOptions(instance), api.deviceBindings().catch(() => [])])
+      setOptions(nextOptions)
+      setBindings(nextBindings)
       setOptionsError(undefined)
     } catch (reason) {
       setOptionsError(reason instanceof Error ? reason.message : String(reason))
@@ -172,6 +175,16 @@ export function DeviceView({ instance, onRestart, status, statusError, refreshSt
           <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={bindingDetail}>{bindingDetail}</span>
         </div>
 
+        {bindings.length > 0 && <div className="rounded-lg border bg-background/30 px-4 py-3">
+          <p className="text-xs text-muted-foreground">实例 ↔ 端口（多开时看这里）</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {bindings.map((item) => <span key={item.config} className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] ${item.config === instance ? "border-primary/40 bg-primary/5" : "bg-background/40"}`}>
+              <span className="font-semibold">{item.config}</span>
+              <span className="text-muted-foreground">{item.mode === "desktop" ? "PC 客户端" : item.serial === "auto" ? "自动选择" : item.serial}</span>
+            </span>)}
+          </div>
+        </div>}
+
         {status?.blocking.map((item) => <Issue key={item} tone="error" text={item} />)}
         {status?.warnings.map((item) => <Issue key={item} tone="warning" text={item} />)}
         {(error || statusError || optionsError) && <Issue tone="error" text={error ?? statusError ?? optionsError ?? ""} />}
@@ -199,6 +212,10 @@ export function DeviceView({ instance, onRestart, status, statusError, refreshSt
                 <p className="truncate font-mono text-xs">{device.serial}</p>
                 {isCurrent && <p className="text-[11px] text-primary">当前绑定</p>}
                 {isAutoCurrent && <p className="text-[11px] text-primary">自动选择</p>}
+                {bindings.filter((item) => item.mode === "adb" && item.serial === device.serial).length > 0 && <p className="text-[11px] text-muted-foreground">
+                  已绑定：{bindings.filter((item) => item.mode === "adb" && item.serial === device.serial).map((item) => item.config).join("、")}
+                </p>}
+                {!isCurrent && !isAutoCurrent && bindings.filter((item) => item.mode === "adb" && item.serial === device.serial && item.config !== instance).length === 0 && <p className="text-[11px] text-muted-foreground">未被其他实例绑定</p>}
               </div>
               <Button size="sm" variant="outline" disabled={busy != null || isCurrent} onClick={() => void bindAdb(device.serial)}>{busy === `adb-${device.serial}` ? <LoaderCircle className="animate-spin" /> : null}{isCurrent ? "已绑定" : "绑定"}</Button>
             </div>
