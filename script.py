@@ -35,7 +35,7 @@ from module.base.loop import compare_value, wait_after_poll
 from module.base.rest import evaluate_rest, jitter_absolute
 from module.base.window import in_window, in_window_prelude, next_window_start
 from module.base.run_history import record_run, record_skip, trim_history
-from module.team.state import write_state as write_team_state, read_team, resolve_team_code, find_leader
+from module.team.state import write_state as write_team_state, read_team, resolve_team_code, find_leader, fresh_members
 from module.team.roles import apply_role_to_task, extend_invite_wait, TEAM_TASK_KEYS
 from module.config.utils import convert_to_underscore
 from module.runtime import data_path
@@ -83,6 +83,7 @@ class Script:
         self._team_last_epoch: str = ''
         self._team_last_task: str = ''
         self._team_heartbeat_thread: Thread = None
+        self._team_cache: dict = {'role': 'none', 'team_code': '', 'leader_config': ''}
         trim_history(config_name)
         # 跨进程排队管理器（仅在 queue_mode=True 时初始化）
         self.instance_guard: InstanceGuard = None
@@ -583,6 +584,7 @@ class Script:
         self._rest_write_state(state)
         if state['allowed']:
             return True
+        self._team_write('resting', '', '')
         next_at = state.get('next_at')
         logger.info(f"Rest schedule: {state.get('status')}, next at {next_at}")
         if next_at is not None:
@@ -676,8 +678,22 @@ class Script:
             return self.config_name
         return resolve_team_code(self.config_name, cfg)
 
+    def _team_refresh_cache(self) -> None:
+        cfg = self._team_cfg()
+        if cfg is None:
+            self._team_cache = {'role': 'none', 'team_code': self.config_name, 'leader_config': ''}
+            return
+        role = getattr(cfg.role, 'value', cfg.role) or 'none'
+        self._team_cache = {
+            'role': role,
+            'team_code': resolve_team_code(self.config_name, cfg),
+            'leader_config': str(getattr(cfg, 'leader_config', '') or ''),
+        }
+
     def _team_write(self, status: str = None, task: str = None, task_started: str = None) -> None:
-        if self._team_role() == 'none':
+        self._team_refresh_cache()
+        cache = self._team_cache
+        if cache.get('role') == 'none':
             return
         if status is not None:
             self._team_state['status'] = status
@@ -685,22 +701,69 @@ class Script:
             self._team_state['task'] = task
         if task_started is not None:
             self._team_state['task_started'] = task_started
-        cfg = self._team_cfg()
         if self._team_heartbeat_thread is None:
             self._start_team_heartbeat()
-        write_team_state(self._team_code(), self.config_name, {
-            'role': self._team_role(),
+        write_team_state(cache['team_code'], self.config_name, {
+            'role': cache['role'],
             'status': self._team_state.get('status', 'idle'),
             'task': self._team_state.get('task', ''),
             'task_started': self._team_state.get('task_started', ''),
-            'leader_config': str(getattr(cfg, 'leader_config', '') or ''),
+            'leader_config': cache.get('leader_config', ''),
         })
 
     def _team_heartbeat(self) -> None:
+        # 心跳线程只读主线程维护的缓存，不触碰 self.config，避免与配置重载竞态
         try:
-            self._team_write()
+            cache = self._team_cache or {}
+            if cache.get('role', 'none') == 'none':
+                return
+            write_team_state(cache['team_code'], self.config_name, {
+                'role': cache['role'],
+                'status': self._team_state.get('status', 'idle'),
+                'task': self._team_state.get('task', ''),
+                'task_started': self._team_state.get('task_started', ''),
+                'leader_config': cache.get('leader_config', ''),
+            })
         except Exception:
             pass
+
+    def _team_wait_members_ready(self) -> None:
+        """队长开组队任务前等待在线队员 ready（例如队员还在清个人突破）。"""
+        if self._team_role() != 'leader':
+            return
+        try:
+            members = fresh_members(read_team(self._team_code()), self.config_name)
+        except Exception:
+            return
+        if not members:
+            return
+        self._team_write('waiting', '', '')
+        logger.info(f"Team leader: waiting for members ready: {[m.get('config') for m in members]}")
+        last_log = time.time()
+        while True:
+            mode = getattr(self.config.script.optimization.schedule_mode, 'value',
+                           self.config.script.optimization.schedule_mode)
+            if mode != 'loop':
+                return
+            time.sleep(2)
+            self._team_heartbeat()
+            try:
+                members = fresh_members(read_team(self._team_code()), self.config_name)
+            except Exception:
+                members = []
+            if not members:
+                logger.warning('Team leader: no online members, continue')
+                return
+            pending = [m for m in members if str(m.get('status', '')) != 'ready']
+            if not pending:
+                logger.info('Team leader: all members ready, continue')
+                return
+            if time.time() - last_log >= 20:
+                last_log = time.time()
+                detail = ', '.join(
+                    f"{m.get('config')}({m.get('status')}/{m.get('task') or '-'})" for m in pending
+                )
+                logger.info(f'Team leader: still waiting for {detail}')
 
     def _start_team_heartbeat(self) -> None:
         if self._team_heartbeat_thread is not None:
@@ -727,39 +790,83 @@ class Script:
             cfg = self._team_cfg()
             extend_invite_wait(task_model, int(getattr(cfg, 'invite_wait_minutes', 30) or 30))
 
+    def _team_watch_joined(self, leader_name: str, epoch: str) -> bool:
+        """让队员进入安全待命，等待队长邀请；返回是否已进队。"""
+        marker = data_path('log', f'team_watch_{self.config_name}.json')
+        try:
+            if marker.is_file():
+                marker.unlink()
+        except Exception:
+            pass
+        self._loop_run_task('TeamWatch')
+        try:
+            data = json.loads(marker.read_text(encoding='utf-8'))
+        except Exception:
+            return False
+        if not data.get('joined'):
+            return False
+        # 确认队长还是同一个任务周期，防止旧邀请误导
+        try:
+            states = read_team(self._team_code())
+            leader = find_leader(states, leader_name)
+        except Exception:
+            leader = None
+        return bool(leader and str(leader.get('task_started', '') or '') == epoch)
+
     def _team_follow(self) -> bool:
-        """队员跟随队长：队长在跑什么，队员就跑什么。"""
+        """队员跟随队长：队长在跑什么，队员就跑什么；队长休息/离线时原地待命。"""
         if self._team_role() != 'member':
             return False
         cfg = self._team_cfg()
         if not getattr(cfg, 'follow_leader', True):
             return False
+        leader_config = str(getattr(cfg, 'leader_config', '') or '').strip()
+        # 未配置队长实例时不接管队列，保持普通轮询行为
+        if not leader_config:
+            return False
         try:
             states = read_team(self._team_code())
-            leader = find_leader(states, str(getattr(cfg, 'leader_config', '') or ''))
+            leader = find_leader(states, leader_config)
         except Exception as error:
             logger.warning(f'Team follower: read state failed: {error}')
-            return False
+            leader = None
         if not leader:
-            return False
+            # 队长休息/离线/心跳丢失：队员原地待命，不跑自己的队列，也不做 UI 操作
+            if self._team_state.get('status') != 'standby':
+                self._team_write('standby', '', '')
+            self._loop_sleep(5)
+            return True
         task = str(leader.get('task', '') or '').strip()
         status = str(leader.get('status', '') or '')
+        if status in ('waiting', 'break_done'):
+            # 队长突破结束/等待队员：上报 ready，让队长继续组队邀请
+            if self._team_state.get('status') != 'ready':
+                self._team_write('ready', '', '')
+                logger.info(f"Team follower: leader `{leader.get('config')}` waits for ready, report ready")
+            self._loop_sleep(2)
+            return True
         if status != 'running' or not task:
-            # 队长在线但空闲/等待：队员原地等待，保持同步
+            # 队长在线但空闲/休息：队员原地待命
+            if self._team_state.get('status') != 'standby':
+                self._team_write('standby', '', '')
             self._loop_sleep(5)
             return True
         key = convert_to_underscore(task)
         task_model = getattr(self.config.model, key, None)
         if task_model is None:
-            return False
+            self._loop_sleep(5)
+            return True
         epoch = str(leader.get('task_started', '') or '')
         leader_name = str(leader.get('config', ''))
 
         if key in TEAM_TASK_KEYS:
-            logger.info(f'Team follower: leader `{leader_name}` is running `{task}`, follow')
-            self._loop_run_task(task)
-            # 组队任务结束（队长离开/房间解散）后稍等再读状态
-            time.sleep(2)
+            # 先在安全待命里等邀请，进队后才启动组队任务，避免空等触发 GameStuck -> Restart
+            if self._team_watch_joined(leader_name, epoch):
+                logger.info(f'Team follower: joined `{leader_name}` and run `{task}`')
+                self._loop_run_task(task)
+                time.sleep(2)
+            else:
+                self._loop_sleep(2)
             return True
 
         if key == 'realm_raid' and getattr(cfg, 'sync_break', True):
@@ -771,7 +878,9 @@ class Script:
             logger.info(f'Team follower: leader `{leader_name}` is doing `{task}`, sync break')
             self._loop_run_task(task)
             return True
-        return False
+        # 其他单人任务不跟随
+        self._loop_sleep(5)
+        return True
 
     # ------------------------------------------------------------------ loop scheduler
     def _loop_sleep(self, seconds: int) -> None:
@@ -807,7 +916,8 @@ class Script:
         self.device.click_record_clear()
         logger.hr(command, level=0)
         logger.info(f'Loop scheduler: start task `{command}`')
-        self._team_write('running', command, datetime.now().isoformat(timespec='seconds'))
+        if command != 'TeamWatch':
+            self._team_write('running', command, datetime.now().isoformat(timespec='seconds'))
         self.config.model.running_task = command
         try:
             restart_before = self.config.model.restart.scheduler.next_run
@@ -817,7 +927,7 @@ class Script:
         success = self.run(command)
         self.config.model.running_task = ''
         self.anti_ban_guard.record_active((datetime.now() - started).total_seconds())
-        if command not in ('LoopProbe', 'Restart', 'GotoMain'):
+        if command not in ('LoopProbe', 'Restart', 'GotoMain', 'TeamWatch'):
             record_run(self.config_name, command, 'loop', started, datetime.now(), success)
 
         # In time mode task_call('Restart') is picked up by next_run. Loop mode
@@ -831,7 +941,11 @@ class Script:
                     del_cached_property(self, 'config')
             except Exception:
                 pass
-        self._team_write('idle', '', '')
+        if command != 'TeamWatch':
+            if self._team_role() == 'leader' and convert_to_underscore(command) == 'realm_raid':
+                self._team_write('break_done', '', '')
+            else:
+                self._team_write('idle', '', '')
         return success
 
     def _loop_write_state(self, **payload) -> None:
@@ -1022,6 +1136,11 @@ class Script:
                     self._loop_write_state(status='blocked', index=index, task=step.task, kind=kind)
                     return False
                 continue
+
+            step_key = convert_to_underscore(step.task)
+            if self._team_role() == 'leader' and step_key in TEAM_TASK_KEYS:
+                # 队长开组队任务前等队员 ready，避免队员还在清突破时队长提前邀请超时
+                self._team_wait_members_ready()
 
             if not self._loop_run_task(step.task):
                 if loop.retry_on_failure:

@@ -60,6 +60,181 @@ def test_team_state_marks_stale(monkeypatch, tmp_path):
     assert find_leader(states, "oas1") is None
 
 
+def test_member_stands_by_when_leader_is_offline_or_resting(monkeypatch):
+    import script as script_module
+    from script import Script
+
+    class Fake:
+        config_name = "oas1"
+
+        def __init__(self):
+            self.calls = []
+            self._team_state = {"status": "standby"}
+
+        def _team_role(self):
+            return "member"
+
+        def _team_cfg(self):
+            return TeamConfig(role=TeamRole.MEMBER, leader_config="oas2")
+
+        def _team_code(self):
+            return "oas2"
+
+        def _team_write(self, status=None, task=None, task_started=None):
+            self.calls.append(("write", status))
+
+        def _loop_sleep(self, seconds):
+            self.calls.append(("sleep", seconds))
+
+        def _loop_run_task(self, task):
+            self.calls.append(("run", task))
+            return True
+
+        def _loop_write_state(self, **kwargs):
+            pass
+
+    fake = Fake()
+    monkeypatch.setattr(script_module, "read_team", lambda code: {})
+    assert Script._team_follow(fake) is True
+    assert ("sleep", 5) in fake.calls
+
+    fake2 = Fake()
+    resting = {"oas2": {"config": "oas2", "role": "leader", "status": "resting", "task": "", "task_started": ""}}
+    monkeypatch.setattr(script_module, "read_team", lambda code: resting)
+    assert Script._team_follow(fake2) is True
+    assert ("sleep", 5) in fake2.calls
+
+
+def test_member_waits_for_invite_instead_of_starting_team_task(monkeypatch):
+    import script as script_module
+    from script import Script
+
+    class Fake:
+        config_name = "oas1"
+
+        def __init__(self):
+            self.calls = []
+
+        def _team_role(self):
+            return "member"
+
+        def _team_cfg(self):
+            return TeamConfig(role=TeamRole.MEMBER, leader_config="oas2")
+
+        def _team_code(self):
+            return "oas2"
+
+        def _loop_sleep(self, seconds):
+            self.calls.append(("sleep", seconds))
+
+        def _loop_run_task(self, task):
+            self.calls.append(("run", task))
+            return True
+
+        def _team_watch_joined(self, leader_name, epoch):
+            self.calls.append(("watch", leader_name))
+            return False
+
+    from types import SimpleNamespace
+    fake = Fake()
+    fake.config = SimpleNamespace(model=SimpleNamespace(orochi=object()))
+    leader = {"oas2": {"config": "oas2", "role": "leader", "status": "running", "task": "Orochi", "task_started": "t1"}}
+    monkeypatch.setattr(script_module, "read_team", lambda code: leader)
+    assert Script._team_follow(fake) is True
+    assert fake.calls == [("watch", "oas2"), ("sleep", 2)]
+
+
+def test_read_team_rejects_unknown_status_and_dead_pid(monkeypatch, tmp_path):
+    monkeypatch.setattr(team_state, "data_path", lambda *parts: tmp_path.joinpath(*parts))
+    write_state("oas2", "oas2", {"role": "leader", "status": "weird", "task": ""})
+    states = read_team("oas2")
+    assert states["oas2"]["valid"] is False
+    assert find_leader(states, "oas2") is None
+
+    write_state("oas2", "oas2", {"role": "leader", "status": "running", "task": "Orochi"})
+    path = team_state.state_path("oas2", "oas2")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["pid"] = 999999
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    states = read_team("oas2")
+    assert states["oas2"]["stale"] is True
+    assert states["oas2"].get("dead_pid") is True
+
+
+def test_member_reports_ready_when_leader_is_waiting(monkeypatch):
+    import script as script_module
+    from script import Script
+
+    class Fake:
+        config_name = "oas1"
+
+        def __init__(self):
+            self.calls = []
+            self._team_state = {"status": "running", "task": "RealmRaid", "task_started": "t1"}
+
+        def _team_role(self):
+            return "member"
+
+        def _team_cfg(self):
+            return TeamConfig(role=TeamRole.MEMBER, leader_config="oas2")
+
+        def _team_code(self):
+            return "oas2"
+
+        def _team_write(self, status=None, task=None, task_started=None):
+            self.calls.append(("write", status))
+
+        def _loop_sleep(self, seconds):
+            self.calls.append(("sleep", seconds))
+
+    fake = Fake()
+    leader = {"oas2": {"config": "oas2", "role": "leader", "status": "waiting", "task": "", "task_started": "", "valid": True}}
+    monkeypatch.setattr(script_module, "read_team", lambda code: leader)
+    assert Script._team_follow(fake) is True
+    assert fake.calls == [("write", "ready"), ("sleep", 2)]
+
+
+def test_leader_waits_until_member_is_ready(monkeypatch):
+    import time as time_module
+    from types import SimpleNamespace
+
+    import script as script_module
+    from script import Script
+
+    states = {"oas1": {"config": "oas1", "role": "member", "status": "running", "task": "RealmRaid", "valid": True}}
+
+    class Fake:
+        config_name = "oas2"
+
+        def __init__(self):
+            self.writes = []
+            self.config = SimpleNamespace(
+                script=SimpleNamespace(optimization=SimpleNamespace(schedule_mode="loop"))
+            )
+
+        def _team_role(self):
+            return "leader"
+
+        def _team_code(self):
+            return "oas2"
+
+        def _team_write(self, status=None, task=None, task_started=None):
+            self.writes.append(status)
+
+        def _team_heartbeat(self):
+            pass
+
+    def fake_sleep(_seconds):
+        states["oas1"]["status"] = "ready"
+
+    monkeypatch.setattr(script_module, "read_team", lambda code: states)
+    monkeypatch.setattr(script_module, "time", SimpleNamespace(sleep=fake_sleep, time=time_module.time))
+
+    fake = Fake()
+    Script._team_wait_members_ready(fake)
+    assert fake.writes == ["waiting"]
+
+
 def test_apply_role_to_task_overrides_user_status_and_invite_wait():
     model = ConfigModel(config_name="template")
 
