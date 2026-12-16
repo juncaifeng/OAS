@@ -533,7 +533,7 @@ class ScriptTask(SoloExploration):
             else:
                 break
 
-        if scene == Scene.UNKNOWN:
+        if scene == Scene.UNKNOWN and not getattr(self, 'team_joined_member', False):
             self.pre_process()
 
         match self._config.exploration_config.user_status:

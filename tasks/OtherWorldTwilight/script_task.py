@@ -27,12 +27,13 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralRoom, GameUi, SwitchSoul, 
 
     def run(self) -> bool:
         self.conf = self.config.other_world_twilight
-        if self.conf.switch_soul.enable:
-            self.goto_page(page_shikigami_records)
-            self.run_switch_soul(self.conf.switch_soul.switch_group_team)
-        if self.conf.switch_soul.enable_switch_by_name:
-            self.goto_page(page_shikigami_records)
-            self.run_switch_soul_by_name(self.conf.switch_soul.group_name, self.conf.switch_soul.team_name)
+        if not getattr(self, 'team_joined_member', False):
+            if self.conf.switch_soul.enable:
+                self.goto_page(page_shikigami_records)
+                self.run_switch_soul(self.conf.switch_soul.switch_group_team)
+            if self.conf.switch_soul.enable_switch_by_name:
+                self.goto_page(page_shikigami_records)
+                self.run_switch_soul_by_name(self.conf.switch_soul.group_name, self.conf.switch_soul.team_name)
         success = True
         match self.conf.other_world_twilight_config.user_status:
             case UserStatus.LEADER: success = self.run_leader()

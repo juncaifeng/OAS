@@ -44,8 +44,9 @@ class ScriptTask(
         self.check_lock(self._task_config.general_battle_config.lock_team_enable)
 
     def run(self) -> None:
-        self._two_teams_switch_sous(self._task_config.switch_soul_config_1)
-        self._two_teams_switch_sous(self._task_config.switch_soul_config_2)
+        if not getattr(self, 'team_joined_member', False):
+            self._two_teams_switch_sous(self._task_config.switch_soul_config_1)
+            self._two_teams_switch_sous(self._task_config.switch_soul_config_2)
         match self._task_config.eternity_sea_config.user_status:
             case UserStatus.LEADER: success = self.run_leader()
             case UserStatus.MEMBER: success = self.run_member()

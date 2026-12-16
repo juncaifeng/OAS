@@ -161,6 +161,9 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
         """
         if is_screenshot:
             self.screenshot()
+        # 等待队长邀请的协战队伍界面也有表情/发言按钮，但还没有进入队长的房间
+        if self.appear(self.I_GI_WAIT_INVITE):
+            return False
         if self.appear(self.I_GI_EMOJI_1):
             return True
         if self.appear(self.I_GI_EMOJI_2):
@@ -564,8 +567,26 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
         if not self.appear(self.I_I_ACCEPT):
             return False
         logger.info('Click accept')
+        accept_timer = Timer(10)
+        accept_timer.start()
         while 1:
             self.screenshot()
+            if accept_timer.reached():
+                logger.warning('Accept invite timeout')
+                return False
+            popup = self.appear(self.I_I_ACCEPT) or self.appear(self.I_I_ACCEPT_DEFAULT)
+            if popup:
+                # 邀请弹窗盖在房间界面上时，房间背景图标仍然可见，
+                # 不能因为 is_in_room() 就当成已经进队，否则永远不会点接受。
+                if self.appear_then_click(self.I_UI_UNCHECK, interval=1):
+                    continue
+                if self.appear_then_click(self.I_UI_CONFIRM, interval=1):
+                    continue
+                if self.appear_then_click(self.I_I_ACCEPT_DEFAULT, interval=1):
+                    continue
+                if self.appear_then_click(self.I_I_ACCEPT, interval=1):
+                    continue
+                continue
             if self.is_in_room():
                 return True
             # 被秒开
@@ -580,7 +601,6 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
                 continue
             if self.appear_then_click(self.I_I_ACCEPT, interval=1):
                 continue
-        return True
 
     def wait_battle(self, wait_time: time) -> bool:
         """
@@ -617,14 +637,22 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
                 success = False
                 break
 
+            # 结算后回到“等待队长邀请”的房间时，收到新邀请要接受，再继续等开战
+            if self.check_then_accept():
+                continue
+
             # 判断是否进入战斗
             if self.is_in_room(is_screenshot=False):
                 if self.timer_emoji.reached():
                     self.timer_emoji.reset()
                     self.appear_then_click(self.I_GI_EMOJI_1)
                     self.appear_then_click(self.I_GI_EMOJI_2)
-            else:
+                continue
+
+            # 不在房间：只有确认进入战斗/准备界面才认为开战了，避免房间转场被误判成开战
+            if self.is_in_battle(False) or self.is_in_prepare(False):
                 break
+            sleep(0.2)
 
 
         # 调出循环只有这些可能性：

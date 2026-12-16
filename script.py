@@ -32,7 +32,7 @@ from multiprocessing.queues import Queue
 
 
 from module.base.loop import compare_value, wait_after_poll
-from module.base.rest import evaluate_rest, jitter_absolute
+from module.base.rest import evaluate_rest, jitter_absolute, should_skip_rest_for_follow
 from module.base.window import in_window, in_window_prelude, next_window_start
 from module.base.run_history import record_run, record_skip, trim_history
 from module.team.state import write_state as write_team_state, read_team, resolve_team_code, find_leader, fresh_members
@@ -581,10 +581,14 @@ class Script:
     def _rest_gate(self) -> bool:
         """Return True when the forced rest schedule allows running now."""
         state = evaluate_rest(datetime.now(), self.config.script.rest)
+        if self._follows_leader():
+            # 跟随队长的队员：作息由队长的状态驱动，避免队员在夜间被自己的作息锁死而错过邀请
+            self._rest_write_state({**state, 'allowed': True, 'status': 'follow'})
+            return True
         self._rest_write_state(state)
         if state['allowed']:
             return True
-        self._team_write('resting', '', '')
+        self._team_write('standby' if self._team_role() == 'member' else 'resting', '', '')
         next_at = state.get('next_at')
         logger.info(f"Rest schedule: {state.get('status')}, next at {next_at}")
         if next_at is not None:
@@ -671,6 +675,17 @@ class Script:
         if cfg is None:
             return 'none'
         return getattr(cfg.role, 'value', cfg.role) or 'none'
+
+    def _follows_leader(self) -> bool:
+        """是否作为队员跟随指定队长（此时自己的作息时间不生效）。"""
+        cfg = self._team_cfg()
+        if cfg is None:
+            return False
+        return should_skip_rest_for_follow(
+            self._team_role(),
+            getattr(cfg, 'follow_leader', True),
+            getattr(cfg, 'leader_config', ''),
+        )
 
     def _team_code(self) -> str:
         cfg = self._team_cfg()
@@ -863,7 +878,8 @@ class Script:
             # 先在安全待命里等邀请，进队后才启动组队任务，避免空等触发 GameStuck -> Restart
             if self._team_watch_joined(leader_name, epoch):
                 logger.info(f'Team follower: joined `{leader_name}` and run `{task}`')
-                self._loop_run_task(task)
+                # 已经进队：跳过任务开头的导航/加成流程，直接从“队员在房间”开始，避免离开房间
+                self._loop_run_task(task, joined_member=True)
                 time.sleep(2)
             else:
                 self._loop_sleep(2)
@@ -896,7 +912,7 @@ class Script:
             if self.config.should_reload():
                 del_cached_property(self, 'config')
 
-    def _loop_run_task(self, task: str) -> bool:
+    def _loop_run_task(self, task: str, joined_member: bool = False) -> bool:
         task = (task or '').strip()
         if not task:
             return False
@@ -924,7 +940,7 @@ class Script:
         except Exception:
             restart_before = None
         started = datetime.now()
-        success = self.run(command)
+        success = self.run(command, joined_member=joined_member)
         self.config.model.running_task = ''
         self.anti_ban_guard.record_active((datetime.now() - started).total_seconds())
         if command not in ('LoopProbe', 'Restart', 'GotoMain', 'TeamWatch'):
@@ -1153,9 +1169,10 @@ class Script:
         self._loop_write_state(status='idle', index=-1, task='', kind='')
         return True
 
-    def run(self, command: str) -> bool:
+    def run(self, command: str, joined_member: bool = False) -> bool:
         """
         :param command:  大写驼峰命名的任务名字
+        :param joined_member: 队员已接受邀请在队长房间内，跳过任务开头的导航/加成流程
         :return:
         """
         if command == 'start' or command == 'goto_main':
@@ -1188,7 +1205,10 @@ class Script:
             module_path = str(Path.cwd() / 'tasks' / command / (module_name+'.py'))
             logger.info(f'module_path: {module_path}, module_name: {module_name}')
             task_module = load_module(module_name, module_path)
-            task_module.ScriptTask(config=self.config, device=self.device).run()
+            task = task_module.ScriptTask(config=self.config, device=self.device)
+            if joined_member:
+                task.team_joined_member = True
+            task.run()
         except TaskEnd:
             return True
         except GameNotRunningError as e:
