@@ -49,7 +49,7 @@ class Program
             sb.Append(Quote(arg));
             sb.Append(' ');
         }
-        sb.Append("-sice ICE38 -sice ICE64");
+        sb.Append("-sice:ICE38 -sice:ICE64");
         var psi = new ProcessStartInfo(exe, sb.ToString());
         psi.UseShellExecute = false;
         var process = Process.Start(psi);
