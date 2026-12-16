@@ -94,16 +94,26 @@ jobs:
             --channel "${{ inputs.prerelease && 'dev' || 'stable' }}" \
             --config-schema 1
 
-      - name: Ensure WiX Toolset
+      - name: Prepare per-user WiX tools
         shell: pwsh
         run: |
-          $wixDir = "${env:ProgramFiles(x86)}\WiX Toolset v3.14\bin"
-          if (-not (Test-Path (Join-Path $wixDir "candle.exe"))) {
+          $wixBin = "${env:ProgramFiles(x86)}\WiX Toolset v3.14\bin"
+          if (-not (Test-Path (Join-Path $wixBin "candle.exe"))) {
             choco install wixtoolset -y --no-progress
             $found = Get-ChildItem "${env:ProgramFiles(x86)}\WiX Toolset*\bin\candle.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($found) { $wixDir = $found.DirectoryName }
+            if ($found) { $wixBin = $found.DirectoryName }
           }
-          if (Test-Path $wixDir) { Add-Content -Path $env:GITHUB_PATH -Value $wixDir }
+          if (-not (Test-Path (Join-Path $wixBin "candle.exe"))) { throw "WiX Toolset not found" }
+          # Tauri uses %LOCALAPPDATA%\tauri\WixTools314 when it already exists.
+          $tools = Join-Path $env:LOCALAPPDATA "tauri\WixTools314"
+          if (Test-Path $tools) { Remove-Item $tools -Recurse -Force }
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          Copy-Item (Join-Path $wixBin "*") $tools -Recurse -Force
+          Rename-Item (Join-Path $tools "light.exe") "light-real.exe" -Force
+          $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /optimize+ /out:(Join-Path $tools "light.exe") scripts/ci/wix-light-shim.cs
+          if ($LASTEXITCODE -ne 0) { throw "Failed to build light.exe shim" }
+          Add-Content -Path $env:GITHUB_PATH -Value $tools
 
       - name: Build Tauri installers (NSIS + MSI)
         working-directory: desktop
