@@ -196,7 +196,8 @@ script:
 - 队长打 `RealmRaid` 时，队员也同步打自己的突破（每个队长的任务周期只跟随一次）。
 - 队长执行组队任务（Orochi / FallenSun / EternitySea / EvoZone / Exploration / OtherWorldTwilight / BondlingFairyland）时，按配置角色覆盖任务的 `user_status`，并把 `wait_time` 提升到 `invite_wait_minutes`，持续邀请直到队员进队。
 - 队员收到邀请后按队员模式接受并进队（组队任务自带的 `check_then_accept` / `wait_battle`）。
-- 队长离线（心跳超过 120 秒）时，队员回到自己的轮询队列。
+- 队长休息/空闲/离线（心跳超过 120 秒）时，队员原地待命，不执行自己的轮询队列。
+- 队员不会直接启动组队任务：先用隐藏任务 `TeamWatch` 等待并接受邀请，确认进队后才启动组队任务，避免空等触发 `GameStuck` 误判重启。
 
 ## 轮询与任务启用开关
 

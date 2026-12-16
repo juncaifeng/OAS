@@ -60,6 +60,86 @@ def test_team_state_marks_stale(monkeypatch, tmp_path):
     assert find_leader(states, "oas1") is None
 
 
+def test_member_stands_by_when_leader_is_offline_or_resting(monkeypatch):
+    import script as script_module
+    from script import Script
+
+    class Fake:
+        config_name = "oas1"
+
+        def __init__(self):
+            self.calls = []
+
+        def _team_role(self):
+            return "member"
+
+        def _team_cfg(self):
+            return TeamConfig(role=TeamRole.MEMBER, leader_config="oas2")
+
+        def _team_code(self):
+            return "oas2"
+
+        def _loop_sleep(self, seconds):
+            self.calls.append(("sleep", seconds))
+
+        def _loop_run_task(self, task):
+            self.calls.append(("run", task))
+            return True
+
+        def _loop_write_state(self, **kwargs):
+            pass
+
+    fake = Fake()
+    monkeypatch.setattr(script_module, "read_team", lambda code: {})
+    assert Script._team_follow(fake) is True
+    assert fake.calls == [("sleep", 5)]
+
+    fake2 = Fake()
+    resting = {"oas2": {"config": "oas2", "role": "leader", "status": "resting", "task": "", "task_started": ""}}
+    monkeypatch.setattr(script_module, "read_team", lambda code: resting)
+    assert Script._team_follow(fake2) is True
+    assert fake2.calls == [("sleep", 5)]
+
+
+def test_member_waits_for_invite_instead_of_starting_team_task(monkeypatch):
+    import script as script_module
+    from script import Script
+
+    class Fake:
+        config_name = "oas1"
+
+        def __init__(self):
+            self.calls = []
+
+        def _team_role(self):
+            return "member"
+
+        def _team_cfg(self):
+            return TeamConfig(role=TeamRole.MEMBER, leader_config="oas2")
+
+        def _team_code(self):
+            return "oas2"
+
+        def _loop_sleep(self, seconds):
+            self.calls.append(("sleep", seconds))
+
+        def _loop_run_task(self, task):
+            self.calls.append(("run", task))
+            return True
+
+        def _team_watch_joined(self, leader_name, epoch):
+            self.calls.append(("watch", leader_name))
+            return False
+
+    from types import SimpleNamespace
+    fake = Fake()
+    fake.config = SimpleNamespace(model=SimpleNamespace(orochi=object()))
+    leader = {"oas2": {"config": "oas2", "role": "leader", "status": "running", "task": "Orochi", "task_started": "t1"}}
+    monkeypatch.setattr(script_module, "read_team", lambda code: leader)
+    assert Script._team_follow(fake) is True
+    assert fake.calls == [("watch", "oas2"), ("sleep", 2)]
+
+
 def test_apply_role_to_task_overrides_user_status_and_invite_wait():
     model = ConfigModel(config_name="template")
 
