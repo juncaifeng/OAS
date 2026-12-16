@@ -94,7 +94,18 @@ jobs:
             --channel "${{ inputs.prerelease && 'dev' || 'stable' }}" \
             --config-schema 1
 
-      - name: Build Tauri NSIS installer
+      - name: Ensure WiX Toolset
+        shell: pwsh
+        run: |
+          $wixDir = "${env:ProgramFiles(x86)}\WiX Toolset v3.14\bin"
+          if (-not (Test-Path (Join-Path $wixDir "candle.exe"))) {
+            choco install wixtoolset -y --no-progress
+            $found = Get-ChildItem "${env:ProgramFiles(x86)}\WiX Toolset*\bin\candle.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) { $wixDir = $found.DirectoryName }
+          }
+          if (Test-Path $wixDir) { Add-Content -Path $env:GITHUB_PATH -Value $wixDir }
+
+      - name: Build Tauri installers (NSIS + MSI)
         working-directory: desktop
         run: npm run desktop:build
 
@@ -102,7 +113,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: OAS-${{ inputs.version }}-windows-x64
-          path: desktop/src-tauri/target/release/bundle/nsis/*.exe
+          path: |
+            desktop/src-tauri/target/release/bundle/nsis/*.exe
+            desktop/src-tauri/target/release/bundle/msi/*.msi
           if-no-files-found: error
           retention-days: 7
 
@@ -125,5 +138,6 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             desktop/src-tauri/target/release/bundle/nsis/*.exe
+            desktop/src-tauri/target/release/bundle/msi/*.msi
             dist/backend/*.zip
             dist/backend/*.manifest.json
