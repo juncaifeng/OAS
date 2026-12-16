@@ -11,6 +11,7 @@ from tasks.Script.config_antiban import AntiBan
 from tasks.Script.config_loop import Loop
 from tasks.Script.config_rest import RestSchedule
 from tasks.Script.config_schedule import ScheduledTasks
+from tasks.Script.config_team import TeamConfig
 
 
 class Script(BaseModel):
@@ -22,3 +23,4 @@ class Script(BaseModel):
     loop: Loop = Field(default_factory=Loop)
     rest: RestSchedule = Field(default_factory=RestSchedule)
     scheduled: ScheduledTasks = Field(default_factory=ScheduledTasks)
+    team: TeamConfig = Field(default_factory=TeamConfig)

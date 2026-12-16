@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core"
 import type { TranslationMap } from "@/lib/i18n"
-import type { BackendInfo, DeploySettings, DeviceOptions, DeviceStatus, HealthInfo, LogTail, LoopPlan, LoopState, RestPayload, RestSchedule, SchedulePayload, ScheduleWindow, ScriptMenu, StatsPayload, TaskConfig, TaskSummaryMap } from "@/types"
+import type { BackendInfo, DeploySettings, DeviceBindingInfo, DeviceOptions, DeviceStatus, HealthInfo, LogTail, LoopPlan, LoopState, RestPayload, RestSchedule, SchedulePayload, ScheduleWindow, ScriptMenu, StatsPayload, TaskConfig, TaskSummaryMap, TeamConfig, TeamPayload } from "@/types"
 
 const isTauri = "__TAURI_INTERNALS__" in window
 let apiBasePromise: Promise<string> | undefined
@@ -97,6 +97,14 @@ export const api = {
     }),
   stats: (instance: string, range: string) =>
     request<StatsPayload>(`/${encodeURIComponent(instance)}/stats?range=${encodeURIComponent(range)}`),
+  team: (instance: string) =>
+    request<TeamPayload>(`/${encodeURIComponent(instance)}/team`),
+  setTeam: (instance: string, config: TeamConfig) =>
+    request<{ success: boolean }>(`/${encodeURIComponent(instance)}/team`, {
+      method: "PUT",
+      body: JSON.stringify(config),
+    }),
+  deviceBindings: () => request<DeviceBindingInfo[]>("/device/bindings"),
   runTask: (instance: string, task: string) =>
     request<boolean>(`/${encodeURIComponent(instance)}/${encodeURIComponent(task)}/run`, { method: "POST" }),
   logTail: (instance: string, lines = 300) =>

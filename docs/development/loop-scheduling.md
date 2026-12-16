@@ -173,6 +173,36 @@ script:
 
 体力消耗目前没有记录，盘面上用「异常与跳过」替代。
 
+## 多账号队伍协同
+
+每个实例可以在「轮询任务」页标记队伍角色（`script.team`）：
+
+```yaml
+script:
+  team:
+    role: leader            # none / leader / member
+    team_code: ""           # 留空：队长用自己配置名，队员用队长配置名
+    leader_config: oas2     # 队员：跟随的队长实例
+    follow_leader: true     # 队员跟随队长当前任务
+    sync_break: true        # 队长打单人突破时队员同步打突破
+    auto_accept_invite: true
+    invite_wait_minutes: 30 # 队长持续邀请直到队员进队
+```
+
+行为：
+
+- 状态文件写在 `log/team/<team_code>/<config>.json`，每个实例写自己的、读全队汇总，后台每 10 秒心跳。
+- 队长执行任务时写入 `status=running, task=<任务>`；队员读到后跟随执行同一个任务。
+- 队长打 `RealmRaid` 时，队员也同步打自己的突破（每个队长的任务周期只跟随一次）。
+- 队长执行组队任务（Orochi / FallenSun / EternitySea / EvoZone / Exploration / OtherWorldTwilight / BondlingFairyland）时，按配置角色覆盖任务的 `user_status`，并把 `wait_time` 提升到 `invite_wait_minutes`，持续邀请直到队员进队。
+- 队员收到邀请后按队员模式接受并进队（组队任务自带的 `check_then_accept` / `wait_battle`）。
+- 队长离线（心跳超过 120 秒）时，队员回到自己的轮询队列。
+
+## 轮询与任务启用开关
+
+轮询模式只看「当前任务列表」的顺序，**不会检查任务自己的 `scheduler.enable`**。
+「启用该任务」开关只影响定时调度；要停掉轮询里的某个任务，把它从当前任务列表移除。
+
 ## 接口
 
 | 方法 | 路径 | 说明 |
@@ -184,6 +214,9 @@ script:
 | `PUT` | `/{instance}/rest` | 保存作息时间 |
 | `GET` | `/{instance}/schedule` | 定时任务窗口 + scheduler 状态 |
 | `PUT` | `/{instance}/schedule` | 保存定时任务窗口 |
+| `GET` | `/{instance}/team` | 队伍协同配置 + 同队实时状态 |
+| `PUT` | `/{instance}/team` | 保存队伍协同配置 |
+| `GET` | `/device/bindings` | 所有实例的设备绑定（实例 ↔ 端口） |
 | `GET` | `/{instance}/stats?range=today\|yesterday\|7d` | 大盘统计 |
 | `GET` | `/{instance}/stats/export?range=...` | 导出运行记录 CSV |
 

@@ -289,3 +289,42 @@ export interface InstanceStreamPayload {
   status?: string
   schedule?: ScheduleData
 }
+
+export type TeamRole = "none" | "leader" | "member"
+
+export interface TeamConfig {
+  role: TeamRole
+  team_code: string
+  leader_config: string
+  follow_leader: boolean
+  sync_break: boolean
+  auto_accept_invite: boolean
+  invite_wait_minutes: number
+}
+
+export interface TeamStateEntry {
+  config: string
+  role: string
+  status: string
+  task: string
+  task_started?: string
+  updated?: string
+  stale?: boolean
+  leader_config?: string
+}
+
+export interface TeamPayload {
+  config: TeamConfig
+  team_code: string
+  configs: string[]
+  state: Record<string, TeamStateEntry>
+}
+
+export interface DeviceBindingInfo {
+  config: string
+  mode: "desktop" | "adb"
+  serial: string
+  desktop_handle: string
+  desktop_title: string
+  state: number
+}

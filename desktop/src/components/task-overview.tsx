@@ -13,6 +13,7 @@ import {
   Search,
   Settings2,
   Trash2,
+  Users,
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -31,6 +32,8 @@ import type {
   RestSchedule,
   ScheduleMode,
   ScriptMenu,
+  TeamConfig,
+  TeamPayload,
   WeeklyRest,
 } from "@/types"
 
@@ -50,6 +53,11 @@ const WEEKLY_REST: Array<{ value: WeeklyRest; label: string }> = [
   { value: "single", label: "单休" },
   { value: "double", label: "双休" },
 ]
+const TEAM_ROLES: Array<{ value: TeamConfig["role"]; label: string }> = [
+  { value: "none", label: "关闭" },
+  { value: "leader", label: "队长" },
+  { value: "member", label: "队员" },
+]
 
 /** 轮询任务：作息时间 + 调度器 + 当前任务列表 + 任务库。 */
 export function TaskOverview({ instance, translations, state, onStart, onStop, onChanged }: TaskOverviewProps) {
@@ -58,6 +66,9 @@ export function TaskOverview({ instance, translations, state, onStart, onStop, o
   const [rest, setRest] = useState<RestPayload>()
   const [restDraft, setRestDraft] = useState<RestSchedule>()
   const [restDirty, setRestDirty] = useState(false)
+  const [team, setTeam] = useState<TeamPayload>()
+  const [teamDraft, setTeamDraft] = useState<TeamConfig>()
+  const [teamDirty, setTeamDirty] = useState(false)
   const [mode, setMode] = useState<ScheduleMode>("loop")
   const [dirty, setDirty] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -68,17 +79,20 @@ export function TaskOverview({ instance, translations, state, onStart, onStop, o
   const [configTask, setConfigTask] = useState<string>()
   const dirtyRef = useRef(false)
   const restDirtyRef = useRef(false)
+  const teamDirtyRef = useRef(false)
   const dragId = useRef<string | undefined>(undefined)
 
   const load = useCallback(async (initial = false) => {
     if (!instance) return
     if (initial) setLoading(true)
     try {
-      const [loopState, restState] = await Promise.all([api.loop(instance), api.rest(instance)])
+      const [loopState, restState, teamState] = await Promise.all([api.loop(instance), api.rest(instance), api.team(instance)])
       setLoop(loopState)
       setRest(restState)
+      setTeam(teamState)
       if (!dirtyRef.current) setPlan(loopState.plan)
       if (!restDirtyRef.current) setRestDraft(restState.schedule)
+      if (!teamDirtyRef.current) setTeamDraft(teamState.config)
       setMode(loopState.mode)
       setError(undefined)
     } catch (reason) {
@@ -93,10 +107,14 @@ export function TaskOverview({ instance, translations, state, onStart, onStop, o
     setPlan(undefined)
     setRest(undefined)
     setRestDraft(undefined)
+    setTeam(undefined)
+    setTeamDraft(undefined)
     dirtyRef.current = false
     restDirtyRef.current = false
+    teamDirtyRef.current = false
     setDirty(false)
     setRestDirty(false)
+    setTeamDirty(false)
     void load(true)
     const timer = window.setInterval(() => void load(), 8000)
     return () => window.clearInterval(timer)
@@ -116,6 +134,28 @@ export function TaskOverview({ instance, translations, state, onStart, onStop, o
     setRestDraft((current) => (current ? { ...current, ...patch } : current))
     restDirtyRef.current = true
     setRestDirty(true)
+  }
+
+  const mutateTeam = (patch: Partial<TeamConfig>) => {
+    setTeamDraft((current) => (current ? { ...current, ...patch } : current))
+    teamDirtyRef.current = true
+    setTeamDirty(true)
+  }
+
+  const saveTeam = async () => {
+    if (!teamDraft) return
+    setBusy("team")
+    setError(undefined)
+    try {
+      await api.setTeam(instance, teamDraft)
+      teamDirtyRef.current = false
+      setTeamDirty(false)
+      await load()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setBusy(undefined)
+    }
   }
 
   const savePlan = async (payload?: LoopPlan) => {
@@ -250,7 +290,11 @@ export function TaskOverview({ instance, translations, state, onStart, onStop, o
       <div className="absolute -right-20 -top-24 h-72 w-72 rounded-full bg-primary/10 blur-3xl" />
       <div className="relative flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="mb-3 flex items-center gap-2"><Badge variant="outline">轮询任务</Badge><span className="text-xs text-muted-foreground">POLLING</span></div>
+          <div className="mb-3 flex items-center gap-2">
+            <Badge variant="outline">轮询任务</Badge>
+            {teamDraft && teamDraft.role !== "none" && <Badge variant={teamDraft.role === "leader" ? "default" : "secondary"}>{teamDraft.role === "leader" ? "队长" : "队员"}</Badge>}
+            <span className="text-xs text-muted-foreground">POLLING</span>
+          </div>
           <h2 className="text-2xl font-semibold tracking-tight">轮询任务</h2>
           <p className="mt-2 text-sm text-muted-foreground">只管理轮询任务：按顺序循环执行队列，定时任务优先级更高。</p>
         </div>
@@ -341,6 +385,74 @@ export function TaskOverview({ instance, translations, state, onStart, onStop, o
             {busy === "rest" ? <LoaderCircle className="animate-spin" /> : <Check />}保存
           </Button>
         </div>
+      </CardContent>
+    </Card>}
+
+    {teamDraft && team && <Card className="glass">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center justify-between text-base">
+          <span className="flex items-center gap-2">
+            <Users className="h-4 w-4 text-primary" />队伍协同
+            <Badge variant={teamDraft.role === "none" ? "secondary" : "default"}>
+              {teamDraft.role === "leader" ? "队长" : teamDraft.role === "member" ? "队员" : "未启用"}
+            </Badge>
+          </span>
+          <span className="flex items-center gap-2 text-xs font-normal">
+            {teamDirty && <span className="text-amber-400">未保存</span>}
+            <Button size="sm" variant="outline" onClick={() => void saveTeam()} disabled={!teamDirty || busy === "team"}>
+              {busy === "team" ? <LoaderCircle className="animate-spin" /> : <Check />}保存
+            </Button>
+          </span>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap items-start gap-5">
+          <div className="space-y-1.5">
+            <span className="block text-[11px] text-muted-foreground">本实例角色</span>
+            <div className="flex items-center gap-1 rounded-lg border bg-background p-1">
+              {TEAM_ROLES.map((item) => <button
+                key={item.value}
+                type="button"
+                onClick={() => mutateTeam({ role: item.value, ...(item.value === "member" && !teamDraft.leader_config ? { leader_config: team.configs.find((name) => name !== instance) ?? "" } : {}) })}
+                className={`rounded-md px-3 py-1.5 text-xs ${teamDraft.role === item.value ? "bg-secondary font-semibold text-foreground" : "text-muted-foreground"}`}
+              >{item.label}</button>)}
+            </div>
+          </div>
+          <label className="space-y-1.5">
+            <span className="block text-[11px] text-muted-foreground">队伍码（留空：队长用自己，队员用队长配置名）</span>
+            <Input className="h-9 w-56" value={teamDraft.team_code} onChange={(event) => mutateTeam({ team_code: event.target.value })} placeholder={team.team_code} />
+          </label>
+          {teamDraft.role === "member" && <label className="space-y-1.5">
+            <span className="block text-[11px] text-muted-foreground">队长实例</span>
+            <Select value={teamDraft.leader_config || "__empty__"} onValueChange={(value) => mutateTeam({ leader_config: value === "__empty__" ? "" : value })}>
+              <SelectTrigger className="h-9 w-40"><SelectValue placeholder="选择队长" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__empty__">未选择</SelectItem>
+                {team.configs.filter((name) => name !== instance).map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </label>}
+          {teamDraft.role === "leader" && <NumberField label="邀请等待" suffix="分钟" value={teamDraft.invite_wait_minutes} min={1} onChange={(value) => mutateTeam({ invite_wait_minutes: value })} />}
+        </div>
+
+        {teamDraft.role === "member" && <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+          <OptionSwitch label="跟随队长任务" checked={teamDraft.follow_leader} onChange={(value) => mutateTeam({ follow_leader: value })} />
+          <OptionSwitch label="队长打突破时同步打突破" checked={teamDraft.sync_break} onChange={(value) => mutateTeam({ sync_break: value })} />
+          <OptionSwitch label="自动接受邀请" checked={teamDraft.auto_accept_invite} onChange={(value) => mutateTeam({ auto_accept_invite: value })} />
+        </div>}
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t pt-3 text-[11px] text-muted-foreground">
+          <span>队伍码 <span className="font-mono">{team.team_code}</span></span>
+          {!Object.values(team.state).length && <span>暂无同队实例在线</span>}
+          {Object.values(team.state).map((entry) => <span key={entry.config} className="flex items-center gap-1">
+            <span className="font-mono text-foreground">{entry.config}</span>
+            <span>{entry.role === "leader" ? "队长" : "队员"}</span>
+            <span>{entry.task || entry.status}{entry.stale ? "（离线）" : ""}</span>
+          </span>)}
+        </div>
+        <p className="text-[11px] text-muted-foreground">
+          队员跟随队长当前任务：队长打单人突破时队员也去打突破，队长开组队任务时持续邀请、队员收到邀请自动接受并跟队。
+        </p>
       </CardContent>
     </Card>}
 
@@ -451,7 +563,7 @@ export function TaskOverview({ instance, translations, state, onStart, onStop, o
             <Button variant="ghost" size="icon" className="h-8 w-8" title="移除" onClick={() => removeStep(step.id)}><Trash2 /></Button>
           </div>
         })}
-        <p className="pt-1 text-[11px] text-muted-foreground">执行顺序：从上到下循环；探针步骤会阻塞队列，直到条件成立。定时任务到点时会优先执行。</p>
+        <p className="pt-1 text-[11px] text-muted-foreground">执行顺序：从上到下循环；探针步骤会阻塞队列，直到条件成立。定时任务到点时会优先执行。轮询队列只看这个列表，不受任务页“启用”开关影响；要停掉某个任务，把它移出列表。</p>
       </CardContent>
     </Card>}
 

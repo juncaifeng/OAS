@@ -285,6 +285,30 @@ def _options(config) -> dict:
     }
 
 
+@device_app.get("/bindings")
+async def device_bindings():
+    """所有实例的设备绑定，用于在设备页显示“哪个端口属于哪个实例”。"""
+    def collect():
+        result = []
+        for name in mm.all_script_files():
+            try:
+                config = mm.config_cache(name)
+            except Exception:
+                continue
+            process = mm.script_process.get(name)
+            result.append({
+                "config": name,
+                "mode": "desktop" if config.script.desktop.enable else "adb",
+                "serial": str(getattr(config.script.device, "serial", "") or ""),
+                "desktop_handle": str(getattr(config.script.device, "handle", "") or ""),
+                "desktop_title": str(getattr(config.script.desktop, "window_title", "") or ""),
+                "state": int(process.state) if process is not None else 0,
+            })
+        return result
+
+    return await run_in_threadpool(collect)
+
+
 @device_app.get("/status")
 async def device_status(instance: str):
     config = _config(instance)

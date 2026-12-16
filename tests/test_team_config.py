@@ -1,0 +1,75 @@
+import json
+from datetime import datetime, timedelta
+
+import module.team.state as team_state
+from module.config.config_model import ConfigModel
+from module.team.roles import apply_role_to_task, extend_invite_wait
+from module.team.state import find_leader, read_team, resolve_team_code, write_state
+from tasks.Script.config_team import TeamConfig, TeamRole
+
+
+def test_template_has_team_defaults_and_hides_from_script_params():
+    model = ConfigModel(config_name="template")
+    team = model.team_config()
+
+    assert team["role"] == "none"
+    assert team["follow_leader"] is True
+    assert team["sync_break"] is True
+    assert team["invite_wait_minutes"] == 30
+
+    groups = model.script_task("Script")
+    assert "team" not in groups
+
+
+def test_resolve_team_code_defaults():
+    leader = TeamConfig(role=TeamRole.LEADER)
+    member = TeamConfig(role=TeamRole.MEMBER, leader_config="oas2")
+    explicit = TeamConfig(role=TeamRole.MEMBER, leader_config="oas2", team_code="night")
+
+    assert resolve_team_code("oas2", leader) == "oas2"
+    assert resolve_team_code("oas1", member) == "oas2"
+    assert resolve_team_code("oas1", explicit) == "night"
+
+
+def test_team_state_roundtrip_and_find_leader(monkeypatch, tmp_path):
+    monkeypatch.setattr(team_state, "data_path", lambda *parts: tmp_path.joinpath(*parts))
+
+    write_state("oas2", "oas2", {"role": "leader", "status": "running", "task": "Orochi", "task_started": "2026-12-16T10:00:00"})
+    write_state("oas2", "oas1", {"role": "member", "status": "following", "task": "Orochi", "task_started": ""})
+
+    states = read_team("oas2")
+    assert set(states) == {"oas1", "oas2"}
+    assert states["oas2"]["task"] == "Orochi"
+    assert not states["oas2"].get("stale")
+
+    leader = find_leader(states, "oas2")
+    assert leader is not None and leader["config"] == "oas2"
+    assert find_leader(states, "missing")["config"] == "oas2"
+
+
+def test_team_state_marks_stale(monkeypatch, tmp_path):
+    monkeypatch.setattr(team_state, "data_path", lambda *parts: tmp_path.joinpath(*parts))
+    write_state("solo", "oas1", {"role": "leader", "status": "running", "task": "Orochi"})
+    path = team_state.state_path("solo", "oas1")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["updated"] = (datetime.now() - timedelta(minutes=10)).isoformat(timespec="seconds")
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    states = read_team("solo")
+    assert states["oas1"].get("stale") is True
+    assert find_leader(states, "oas1") is None
+
+
+def test_apply_role_to_task_overrides_user_status_and_invite_wait():
+    model = ConfigModel(config_name="template")
+
+    assert apply_role_to_task(model.orochi, "member") == 1
+    assert str(model.orochi.orochi_config.user_status.value) == "member"
+
+    assert apply_role_to_task(model.evo_zone, "leader") == 1
+    assert str(model.evo_zone.evo_zone_config.user_status.value) == "leader"
+
+    assert extend_invite_wait(model.orochi, 30) == 1
+    assert model.orochi.invite_config.wait_time.minute + model.orochi.invite_config.wait_time.hour * 60 == 30
+    # 已经足够长时不重复修改
+    assert extend_invite_wait(model.orochi, 30) == 0

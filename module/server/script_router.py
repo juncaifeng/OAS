@@ -22,6 +22,7 @@ from module.base.run_history import load_runs, range_start
 
 from tasks.Component.config_base import parse_timedelta_string
 from tasks.Script.config_loop import LoopProbe, LoopStepKind
+from module.team.state import read_team, resolve_team_code
 
 
 script_app = APIRouter()
@@ -300,6 +301,37 @@ async def script_set_schedule(script_name: str, payload: dict = Body(...)):
                 raise HTTPException(status_code=400, detail=f'window {index} has empty task')
     if not mm.config_cache(script_name).model.set_scheduled_tasks(payload):
         raise HTTPException(status_code=400, detail='Invalid schedule')
+    return {'success': True}
+
+
+@script_app.get('/{script_name}/team')
+async def script_team_config(script_name: str):
+    """多账号队伍协同：配置 + 同队实例实时状态。"""
+    if script_name not in mm.all_script_files():
+        raise HTTPException(status_code=404, detail=f'Instance {script_name} not found')
+    config = mm.config_cache(script_name)
+    team = config.script.team
+    team_code = resolve_team_code(script_name, team)
+    return {
+        'config': config.model.team_config(),
+        'team_code': team_code,
+        'configs': mm.all_script_files(),
+        'state': read_team(team_code),
+    }
+
+
+@script_app.put('/{script_name}/team')
+async def script_set_team_config(script_name: str, payload: dict = Body(...)):
+    """保存多账号队伍协同配置。"""
+    if script_name not in mm.all_script_files():
+        raise HTTPException(status_code=404, detail=f'Instance {script_name} not found')
+    role = str(payload.get('role', 'none'))
+    if role not in ('none', 'leader', 'member'):
+        raise HTTPException(status_code=400, detail=f'Unknown team role `{role}`')
+    if role == 'member' and script_name == str(payload.get('leader_config', '')).strip():
+        raise HTTPException(status_code=400, detail='leader_config cannot be the same instance')
+    if not mm.config_cache(script_name).model.set_team_config(payload):
+        raise HTTPException(status_code=400, detail='Invalid team config')
     return {'success': True}
 
 

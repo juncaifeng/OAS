@@ -356,7 +356,7 @@ class ConfigModel(ConfigBase):
         result: dict[str, list] = {}
         for key, value in task.model_dump(context={'hide': True}).items():
             # 循环调度与作息时间由任务总览页维护，不再在 Script 参数页重复一份
-            if task_name == 'script' and key in ('loop', 'rest', 'scheduled'):
+            if task_name == 'script' and key in ('loop', 'rest', 'scheduled', 'team'):
                 continue
             if key not in groups:
                 for group_name in groups.keys():
@@ -433,6 +433,23 @@ class ConfigModel(ConfigBase):
             self.script.scheduled = ScheduledTasks(**data)
             self.save()
             logger.info(f'Set scheduled tasks: {self.config_name}')
+            return True
+        except ValidationError as e:
+            logger.error(e)
+            return False
+
+    def team_config(self) -> dict:
+        """多账号队伍协同配置。"""
+        return self.script.team.model_dump(mode='json')
+
+    def set_team_config(self, data: dict) -> bool:
+        """更新多账号队伍协同配置并写入配置文件。"""
+        from tasks.Script.config_team import TeamConfig
+
+        try:
+            self.script.team = TeamConfig(**data)
+            self.save()
+            logger.info(f'Set team config: {self.config_name}')
             return True
         except ValidationError as e:
             logger.error(e)
