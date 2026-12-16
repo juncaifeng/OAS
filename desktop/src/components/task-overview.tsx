@@ -34,6 +34,7 @@ import type {
   ScriptMenu,
   TeamConfig,
   TeamPayload,
+  TeamStateEntry,
   WeeklyRest,
 } from "@/types"
 
@@ -447,7 +448,7 @@ export function TaskOverview({ instance, translations, state, onStart, onStop, o
           {Object.values(team.state).map((entry) => <span key={entry.config} className="flex items-center gap-1">
             <span className="font-mono text-foreground">{entry.config}</span>
             <span>{entry.role === "leader" ? "队长" : "队员"}</span>
-            <span>{entry.task || entry.status}{entry.stale ? "（离线）" : ""}</span>
+            <span>{entry.stale ? "离线" : teamStatusText(entry)}</span>
           </span>)}
         </div>
         <p className="text-[11px] text-muted-foreground">
@@ -677,6 +678,20 @@ function LibraryRow({ name, detail, onAdd, onConfigure }: { name: string; detail
     {onConfigure && <Button variant="ghost" size="icon" className="h-8 w-8" title="参数配置" onClick={onConfigure}><Settings2 /></Button>}
     <Button variant="outline" size="sm" onClick={onAdd}><Plus />添加</Button>
   </div>
+}
+
+function teamStatusText(entry: TeamStateEntry) {
+  switch (entry.status) {
+    case "idle": return "空闲"
+    case "resting": return "休息中"
+    case "running": return entry.task ? `执行 ${entry.task}` : "执行中"
+    case "break_done": return "突破完成，等待队员"
+    case "waiting": return "等待队员就绪"
+    case "ready": return "已就绪"
+    case "standby": return "待命"
+    case "following": return "跟随中"
+    default: return entry.status
+  }
 }
 
 function newStepId() {

@@ -198,6 +198,8 @@ script:
 - 队员收到邀请后按队员模式接受并进队（组队任务自带的 `check_then_accept` / `wait_battle`）。
 - 队长休息/空闲/离线（心跳超过 120 秒）时，队员原地待命，不执行自己的轮询队列。
 - 队员不会直接启动组队任务：先用隐藏任务 `TeamWatch` 等待并接受邀请，确认进队后才启动组队任务，避免空等触发 `GameStuck` 误判重启。
+- 突破握手：队长打完 `RealmRaid` 写 `status=break_done`；准备开组队任务前写 `status=waiting` 并等待在线队员变为 `ready`。队员在突破中保持 `status=running, task=RealmRaid`，突破结束后看到 `break_done/waiting` 写 `ready`；队长等到所有在线队员 ready 才重新邀请。队员离线时队长不再等待。
+- 心跳硬化：状态带 `pid` 和 `updated`，读取端检查进程存活（pid 不存在立即视为离线）并按角色校验状态白名单；临时文件使用 pid+线程唯一名原子替换；心跳线程只读缓存，不直接读 `self.config`。
 
 ## 轮询与任务启用开关
 
