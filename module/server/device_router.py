@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import time
 from datetime import datetime
 
@@ -22,14 +23,46 @@ device_app = APIRouter(prefix="/device", tags=["device"])
 
 TARGET_SIZE = (1280, 720)
 
-# MuMu 12 / MuMu 6 / 通用 / 夜神；本轮只做短列表，失败 10 秒后再试
+# MuMu 12/15 多开端口：实例 0 = 16384，实例 1 = 16416，每多开一个 +32；
+# 后面是旧版 MuMu 6 / 通用 / 夜神端口。
 ADB_AUTO_SERIALS = (
-    "127.0.0.1:16384",
-    "127.0.0.1:7555",
-    "127.0.0.1:5555",
-    "127.0.0.1:62001",
+    tuple(f"127.0.0.1:{16384 + 32 * index}" for index in range(8))
+    + ("127.0.0.1:7555", "127.0.0.1:5555", "127.0.0.1:62001")
 )
 _ADB_LAST_ATTEMPT = 0.0
+_ADB_IDENTITY_CACHE: dict[str, tuple[str, float]] = {}
+
+
+def _adb_identity(serial: str) -> str:
+    """读取设备 boot_id，用于识别“同一模拟器的多个端口”。"""
+    cached = _ADB_IDENTITY_CACHE.get(serial)
+    if cached and time.time() - cached[1] < 60:
+        return cached[0]
+    try:
+        import adbutils
+
+        result = subprocess.run(
+            [adbutils.adb_path(), "-s", serial, "shell", "cat", "/proc/sys/kernel/random/boot_id"],
+            capture_output=True, timeout=4,
+        )
+        identity = result.stdout.decode("utf-8", errors="ignore").strip()
+    except Exception:
+        identity = ""
+    _ADB_IDENTITY_CACHE[serial] = (identity, time.time())
+    return identity
+
+
+def dedupe_device_serials(serials: list[str], identities: dict[str, str]) -> list[str]:
+    """按设备 boot_id 去重；保留列表靠前的 serial（优先 MuMu 16xxx 主端口）。"""
+    seen = set()
+    result = []
+    for serial in serials:
+        key = identities.get(serial) or serial
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(serial)
+    return result
 
 
 def _config(instance: str):
@@ -110,36 +143,50 @@ def _auto_connect_enabled() -> bool:
 
 
 def _adb_devices(config=None, auto_connect: bool = False) -> list[dict]:
-    """列出 ADB 设备；没有设备时按 AutoConnect 尝试连接常见模拟器端口。"""
+    """列出 ADB 设备：自动连接 MuMu 多开端口，并按设备 boot_id 去重。
+
+    同一个 MuMu 实例可能同时监听 16384 / 7555 / 5555，去重后只保留排在前面的
+    主端口（16xxx），避免界面出现两个指向同一模拟器的 serial。
+    """
     try:
         from adbutils import AdbClient
 
         client = AdbClient(host="127.0.0.1", port=5037)
-        devices = [{"serial": device.serial} for device in client.device_list()]
-        if devices or not auto_connect:
-            return devices
+        current = [device.serial for device in client.device_list()]
+
+        configured = str(getattr(config.script.device, "serial", "") or "") if config is not None else ""
 
         # 避免心跳每 5 秒都发起一轮 connect
         global _ADB_LAST_ATTEMPT
         now = time.time()
-        if now - _ADB_LAST_ATTEMPT < 10:
-            return devices
-        _ADB_LAST_ATTEMPT = now
+        if auto_connect and now - _ADB_LAST_ATTEMPT >= 10:
+            _ADB_LAST_ATTEMPT = now
+            candidates: list[str] = []
+            if configured and configured != "auto" and ":" in configured and not configured.startswith("emulator-"):
+                candidates.append(configured)
+            candidates.extend(serial for serial in ADB_AUTO_SERIALS if serial not in candidates)
+            for serial in candidates:
+                if serial in current:
+                    continue
+                try:
+                    client.connect(serial)
+                except Exception:
+                    continue
+            current = [device.serial for device in client.device_list()]
 
-        configured = str(getattr(config.script.device, "serial", "") or "") if config is not None else ""
-        candidates: list[str] = []
-        if configured and configured != "auto" and ":" in configured and not configured.startswith("emulator-"):
-            candidates.append(configured)
-        candidates.extend(serial for serial in ADB_AUTO_SERIALS if serial not in candidates)
+        ordered: list[str] = []
+        if configured and configured != "auto" and configured in current:
+            ordered.append(configured)
+        for serial in ADB_AUTO_SERIALS:
+            if serial in current and serial not in ordered:
+                ordered.append(serial)
+        for serial in current:
+            if serial not in ordered:
+                ordered.append(serial)
 
-        for serial in candidates:
-            try:
-                message = str(client.connect(serial))
-            except Exception:
-                continue
-            if "connected" in message:
-                break
-        return [{"serial": device.serial} for device in client.device_list()]
+        identities = {serial: _adb_identity(serial) for serial in ordered}
+        serials = dedupe_device_serials(ordered, identities)
+        return [{"serial": serial} for serial in serials]
     except Exception:
         return []
 
@@ -296,10 +343,12 @@ async def device_bindings():
             except Exception:
                 continue
             process = mm.script_process.get(name)
+            serial = str(getattr(config.script.device, "serial", "") or "")
             result.append({
                 "config": name,
                 "mode": "desktop" if config.script.desktop.enable else "adb",
-                "serial": str(getattr(config.script.device, "serial", "") or ""),
+                "serial": serial,
+                "device_id": _adb_identity(serial) if serial and serial != "auto" else "",
                 "desktop_handle": str(getattr(config.script.device, "handle", "") or ""),
                 "desktop_title": str(getattr(config.script.desktop, "window_title", "") or ""),
                 "state": int(process.state) if process is not None else 0,

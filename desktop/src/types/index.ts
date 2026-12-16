@@ -324,6 +324,7 @@ export interface DeviceBindingInfo {
   config: string
   mode: "desktop" | "adb"
   serial: string
+  device_id?: string
   desktop_handle: string
   desktop_title: string
   state: number

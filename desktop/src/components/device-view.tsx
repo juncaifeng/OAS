@@ -178,10 +178,14 @@ export function DeviceView({ instance, onRestart, status, statusError, refreshSt
         {bindings.length > 0 && <div className="rounded-lg border bg-background/30 px-4 py-3">
           <p className="text-xs text-muted-foreground">实例 ↔ 端口（多开时看这里）</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            {bindings.map((item) => <span key={item.config} className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] ${item.config === instance ? "border-primary/40 bg-primary/5" : "bg-background/40"}`}>
-              <span className="font-semibold">{item.config}</span>
-              <span className="text-muted-foreground">{item.mode === "desktop" ? "PC 客户端" : item.serial === "auto" ? "自动选择" : item.serial}</span>
-            </span>)}
+            {bindings.map((item) => {
+              const sameDevice = item.device_id ? bindings.filter((other) => other.config !== item.config && other.device_id === item.device_id) : []
+              return <span key={item.config} className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] ${sameDevice.length ? "border-amber-500/50 bg-amber-500/10" : item.config === instance ? "border-primary/40 bg-primary/5" : "bg-background/40"}`}>
+                <span className="font-semibold">{item.config}</span>
+                <span className="text-muted-foreground">{item.mode === "desktop" ? "PC 客户端" : item.serial === "auto" ? "自动选择" : item.serial}</span>
+                {sameDevice.length > 0 && <span className="text-amber-400">与 {sameDevice.map((other) => other.config).join("、")} 指向同一设备</span>}
+              </span>
+            })}
           </div>
         </div>}
 
