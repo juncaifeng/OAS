@@ -47,7 +47,6 @@
         "languages": ["SimpChinese", "English"]
       },
       "wix": {
-        "installMode": "currentUser",
         "language": "zh-CN"
       }
     }
