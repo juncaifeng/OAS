@@ -30,19 +30,20 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
         self.limit_time: timedelta = timedelta(hours=limit_time.hour, minutes=limit_time.minute,
                                                seconds=limit_time.second)
         con = self.config.evo_zone
-        if con.switch_soul_config.enable:
-            self.goto_page(page_shikigami_records)
-            self.run_switch_soul(con.switch_soul_config.switch_group_team)
-        if con.switch_soul_config.enable_switch_by_name:
-            self.goto_page(page_shikigami_records)
-            self.run_switch_soul_by_name(con.switch_soul_config.group_name, con.switch_soul_config.team_name)
-
-        self.goto_page(page_main)
         config: EvoZone = self.config.evo_zone
-        if config.evo_zone_config.soul_buff_enable:
-            self.open_buff()
-            self.awake(is_open=True)
-            self.close_buff()
+        if not getattr(self, 'team_joined_member', False):
+            if con.switch_soul_config.enable:
+                self.goto_page(page_shikigami_records)
+                self.run_switch_soul(con.switch_soul_config.switch_group_team)
+            if con.switch_soul_config.enable_switch_by_name:
+                self.goto_page(page_shikigami_records)
+                self.run_switch_soul_by_name(con.switch_soul_config.group_name, con.switch_soul_config.team_name)
+
+            self.goto_page(page_main)
+            if config.evo_zone_config.soul_buff_enable:
+                self.open_buff()
+                self.awake(is_open=True)
+                self.close_buff()
 
         success = True
         match config.evo_zone_config.user_status:

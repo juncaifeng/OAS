@@ -23,16 +23,18 @@ from tasks.Component.GeneralBattle.battle_wait import battle_wait_strategy
 class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi, SwitchSoul, FallenSunAssets):
 
     def run(self) -> bool:
-        # 御魂切换方式一
-        if self.config.fallen_sun.switch_soul.enable:
-            self.goto_page(page_shikigami_records)
-            self.run_switch_soul(self.config.fallen_sun.switch_soul.switch_group_team)
+        joined_member = getattr(self, 'team_joined_member', False)
+        if not joined_member:
+            # 御魂切换方式一
+            if self.config.fallen_sun.switch_soul.enable:
+                self.goto_page(page_shikigami_records)
+                self.run_switch_soul(self.config.fallen_sun.switch_soul.switch_group_team)
 
-        # 御魂切换方式二
-        if self.config.fallen_sun.switch_soul.enable_switch_by_name:
-            self.goto_page(page_shikigami_records)
-            self.run_switch_soul_by_name(self.config.fallen_sun.switch_soul.group_name,
-                                         self.config.fallen_sun.switch_soul.team_name)
+            # 御魂切换方式二
+            if self.config.fallen_sun.switch_soul.enable_switch_by_name:
+                self.goto_page(page_shikigami_records)
+                self.run_switch_soul_by_name(self.config.fallen_sun.switch_soul.group_name,
+                                             self.config.fallen_sun.switch_soul.team_name)
 
         limit_count = self.config.fallen_sun.fallen_sun_config.limit_count
         limit_time = self.config.fallen_sun.fallen_sun_config.limit_time

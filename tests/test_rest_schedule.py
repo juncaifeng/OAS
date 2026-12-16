@@ -110,3 +110,20 @@ def test_template_ships_rest_schedule_and_hides_it_from_script_params():
     groups = model.script_task("Script")
     assert "rest" not in groups
     assert "loop" not in groups
+
+
+def test_following_member_skips_own_rest_schedule():
+    from module.base.rest import should_skip_rest_for_follow
+
+    assert should_skip_rest_for_follow('member', True, 'oas2') is True
+    assert should_skip_rest_for_follow('member', True, '') is False
+    assert should_skip_rest_for_follow('member', False, 'oas2') is False
+    assert should_skip_rest_for_follow('leader', True, 'oas2') is False
+    assert should_skip_rest_for_follow('none', True, 'oas2') is False
+
+
+def test_team_watch_has_continue_reward_ocr_asset():
+    from tasks.TeamWatch.assets import TeamWatchAssets
+
+    rule = TeamWatchAssets.O_CLICK_TO_CONTINUE
+    assert rule.keyword == '点击屏幕继续'

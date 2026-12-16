@@ -38,29 +38,33 @@ class ScriptTask(GameUi, GeneralInvite, GeneralRoom, BondlingBattle, SwitchSoul,
 
     def run(self):
         cong = self.config.bondling_fairyland
-
-        if cong.bondling_config.check_enable:
-            logger.hr('第一步, 检查契忆数量', 2)
-            self.goto_page(page_mall, confirm_wait=2.5)
-            self.ui_click(self.I_MALL_SCCALES, self.I_MALL_SCCALES_CHECK)
-            self.ui_click(self.I_MALL_BONDLINGS_SURE, self.I_MALL_BONDLINGS_ON)
-            MAX_COUNT = cong.bondling_config.limit_num
-            cu, re, total = self.O_BL_CHECK_MONEY.ocr(self.device.image)
-            if cu >= MAX_COUNT:
-                logger.info(f'契忆数量: {cu} 大于 {MAX_COUNT}')
-                self.goto_page(page_main)
-                self.set_next_run(task='BondlingFairyland', finish=True, success=True)
-                raise TaskEnd
-            logger.info(f'契忆数量: {cu} 小于 {MAX_COUNT}, 继续任务')
-        logger.hr('第二步, 切换御魂', 2)
-        self.switch_soul()
-        logger.hr('第三步, 前往契灵主界面', 2)
-        self.goto_page(page_bondling_fairyland)
-        logger.hr('第四步, 开始战斗准备', 2)
+        joined_member = getattr(self, 'team_joined_member', False)
         self.current_count = 0
         self.limit_count = cong.bondling_config.limit_count  # 默认limit_count值
-        logger.hr('Goto bondling area')
-        self.goto_ball_area(BondlingClass.get_index(cong.bondling_config.bondling_stone_class))
+
+        if not joined_member:
+            if cong.bondling_config.check_enable:
+                logger.hr('第一步, 检查契忆数量', 2)
+                self.goto_page(page_mall, confirm_wait=2.5)
+                self.ui_click(self.I_MALL_SCCALES, self.I_MALL_SCCALES_CHECK)
+                self.ui_click(self.I_MALL_BONDLINGS_SURE, self.I_MALL_BONDLINGS_ON)
+                MAX_COUNT = cong.bondling_config.limit_num
+                cu, re, total = self.O_BL_CHECK_MONEY.ocr(self.device.image)
+                if cu >= MAX_COUNT:
+                    logger.info(f'契忆数量: {cu} 大于 {MAX_COUNT}')
+                    self.goto_page(page_main)
+                    self.set_next_run(task='BondlingFairyland', finish=True, success=True)
+                    raise TaskEnd
+                logger.info(f'契忆数量: {cu} 小于 {MAX_COUNT}, 继续任务')
+            logger.hr('第二步, 切换御魂', 2)
+            self.switch_soul()
+            logger.hr('第三步, 前往契灵主界面', 2)
+            self.goto_page(page_bondling_fairyland)
+            logger.hr('第四步, 开始战斗准备', 2)
+            logger.hr('Goto bondling area')
+            self.goto_ball_area(BondlingClass.get_index(cong.bondling_config.bondling_stone_class))
+        else:
+            logger.info('Team member joined: skip pre-battle navigation')
 
         if cong.bondling_config.bondling_mode == BondlingMode.MODE1:  # model1只刷探查
             if cong.bondling_config.user_status != UserStatus.ALONE:

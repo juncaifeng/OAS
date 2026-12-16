@@ -12,9 +12,10 @@ from module.exception import TaskEnd
 from module.runtime import data_path
 from tasks.Component.GeneralInvite.general_invite import GeneralInvite
 from tasks.GameUi.game_ui import GameUi
+from tasks.TeamWatch.assets import TeamWatchAssets
 
 
-class ScriptTask(GeneralInvite, GameUi):
+class ScriptTask(GeneralInvite, GameUi, TeamWatchAssets):
     # 单次待命时长（秒）；由调度器循环调用
     WATCH_SECONDS = 12
 
@@ -30,6 +31,9 @@ class ScriptTask(GeneralInvite, GameUi):
                 if self.check_then_accept():
                     joined = True
                     break
+                # 结算界面（点击屏幕继续）会挡住邀请弹窗：待命时顺手点掉
+                if self.ocr_appear_click(self.O_CLICK_TO_CONTINUE, interval=2):
+                    continue
                 time.sleep(0.2)
         except Exception:
             joined = False

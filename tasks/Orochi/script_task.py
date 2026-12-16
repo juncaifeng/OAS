@@ -23,18 +23,20 @@ from module.exception import TaskEnd
 class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi, SwitchSoul, OrochiAssets, TrueOrochiAssets):
 
     def run(self) -> bool:
-        # 御魂切换方式一
-        if self.config.orochi.switch_soul.enable:
-            self.goto_page(page_shikigami_records)
-            self.run_switch_soul(self.config.orochi.switch_soul.switch_group_team)
+        joined_member = getattr(self, 'team_joined_member', False)
+        if not joined_member:
+            # 御魂切换方式一
+            if self.config.orochi.switch_soul.enable:
+                self.goto_page(page_shikigami_records)
+                self.run_switch_soul(self.config.orochi.switch_soul.switch_group_team)
 
-        # 御魂切换方式二
-        if self.config.orochi.switch_soul.enable_switch_by_name:
-            self.goto_page(page_shikigami_records)
-            self.run_switch_soul_by_name(self.config.orochi.switch_soul.group_name,
-                                         self.config.orochi.switch_soul.team_name)
-        # 根据选层切换御魂
-        self.orochi_switch_soul()
+            # 御魂切换方式二
+            if self.config.orochi.switch_soul.enable_switch_by_name:
+                self.goto_page(page_shikigami_records)
+                self.run_switch_soul_by_name(self.config.orochi.switch_soul.group_name,
+                                             self.config.orochi.switch_soul.team_name)
+            # 根据选层切换御魂
+            self.orochi_switch_soul()
 
         limit_count = self.config.orochi.orochi_config.limit_count
         limit_time = self.config.orochi.orochi_config.limit_time
@@ -43,7 +45,7 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
         self.limit_time: timedelta = timedelta(hours=limit_time.hour, minutes=limit_time.minute, seconds=limit_time.second)
 
         config: Orochi = self.config.orochi
-        if not self.is_in_battle(True):
+        if not joined_member and not self.is_in_battle(True):
             if config.orochi_config.soul_buff_enable:
                 self.goto_page(page_main)
                 self.open_buff()

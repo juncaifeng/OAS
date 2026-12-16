@@ -83,6 +83,8 @@ class GeneralInviteAssets:
 	I_GI_BUFF = RuleImage(roi_front=(794,38,46,42), roi_back=(794,38,46,42), threshold=0.8, method="Template matching", file="./tasks/Component/GeneralInvite/gi/gi_gi_buff.png")
 	# 三人御魂组队左上角的协站队伍 
 	I_GI_IN_ROOM = RuleImage(roi_front=(92,17,213,64), roi_back=(92,17,213,64), threshold=0.8, method="Template matching", file="./tasks/Component/GeneralInvite/gi/gi_gi_in_room.png")
+	# 队员在协战队伍里等待队长发送邀请（并非已进入队长房间）
+	I_GI_WAIT_INVITE = RuleImage(roi_front=(530,10,234,38), roi_back=(530,10,234,38), threshold=0.8, method="Template matching", file="./tasks/Component/GeneralInvite/gi/gi_gi_wait_invite.png")
 	# description 
 	I_BACK_YELLOW_SEA = RuleImage(roi_front=(31,16,42,42), roi_back=(31,16,42,42), threshold=0.8, method="Template matching", file="./tasks/Component/GeneralInvite/gi/gi_back_yellow_sea.png")
 	# 识别到寄养邀请 

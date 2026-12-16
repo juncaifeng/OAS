@@ -131,3 +131,12 @@ def jitter_absolute(value: int, delta: int, rng: random.Random | None = None) ->
     rng = rng or random
     return max(0, value + rng.randint(-delta, delta))
 
+
+def should_skip_rest_for_follow(role, follow_leader, leader_config) -> bool:
+    """队员跟随队长时，作息由队长驱动，不用自己的作息时间把自己锁死。"""
+    role = getattr(role, 'value', role)
+    if role != 'member':
+        return False
+    if not follow_leader:
+        return False
+    return bool(str(leader_config or '').strip())
