@@ -111,8 +111,9 @@ jobs:
           Copy-Item (Join-Path $wixBin "*") $tools -Recurse -Force
           Rename-Item (Join-Path $tools "light.exe") "light-real.exe" -Force
           $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $csc /nologo /optimize+ /out:(Join-Path $tools "light.exe") scripts/ci/wix-light-shim.cs
-          if ($LASTEXITCODE -ne 0) { throw "Failed to build light.exe shim" }
+          $shimExe = Join-Path $tools "light.exe"
+          & $csc /nologo /optimize+ "/out:$shimExe" "scripts/ci/wix-light-shim.cs"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $shimExe)) { throw "Failed to build light.exe shim" }
           Add-Content -Path $env:GITHUB_PATH -Value $tools
 
       - name: Build Tauri installers (NSIS + MSI)
