@@ -1,0 +1,22 @@
+[package]
+name = "rune-dashboard"
+version = "0.0.1"
+edition = "2021"
+
+# Standalone workspace: Rune needs the patch list below at the workspace root.
+[workspace]
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "184c89c61f2994857b075c73ce87784bf796112e" }
+
+# Keep every Rune dependency and patch on the same URL and rev.
+[patch.crates-io]
+winit = { git = "https://github.com/anomalyco/rune", rev = "184c89c61f2994857b075c73ce87784bf796112e" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "184c89c61f2994857b075c73ce87784bf796112e" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "184c89c61f2994857b075c73ce87784bf796112e" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "184c89c61f2994857b075c73ce87784bf796112e" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "184c89c61f2994857b075c73ce87784bf796112e" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "184c89c61f2994857b075c73ce87784bf796112e" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "184c89c61f2994857b075c73ce87784bf796112e" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "184c89c61f2994857b075c73ce87784bf796112e" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "184c89c61f2994857b075c73ce87784bf796112e" }
