@@ -29,7 +29,7 @@ const navigation = [
   { id: "stats" as const, label: "大盘", icon: Gauge },
   { id: "overview" as const, label: "运行总览", icon: LayoutDashboard },
   { id: "devices" as const, label: "设备连接", icon: Plug },
-  { id: "scheduled" as const, label: "定时任务", icon: CalendarDays },
+  { id: "scheduled" as const, label: "日程", icon: CalendarDays },
   { id: "schedule" as const, label: "轮询任务", icon: RefreshCw },
   { id: "tasks" as const, label: "任务配置", icon: ListChecks },
   { id: "tools" as const, label: "素材标注", icon: PenTool },

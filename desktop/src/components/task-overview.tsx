@@ -449,6 +449,7 @@ export function TaskOverview({ instance, translations, state, onStart, onStop, o
             <span className="font-mono text-foreground">{entry.config}</span>
             <span>{entry.role === "leader" ? "队长" : "队员"}</span>
             <span>{entry.stale ? "离线" : teamStatusText(entry)}</span>
+            {!entry.stale && entry.schedule && <span className="text-amber-400">日程:{entry.schedule.name}{entry.schedule_busy ? "(进行中)" : ""}</span>}
           </span>)}
         </div>
         <p className="text-[11px] text-muted-foreground">
@@ -758,7 +759,7 @@ function runtimeSummary(runtime: LoopState["runtime"] | undefined, label: (value
   if (status === "finished") return "已达到每日轮数上限，暂停中"
   if (status === "disabled") return "循环总开关未启用"
   if (status === "empty") return "任务列表为空"
-  if (status === "preempted") return "定时任务窗口即将开始，轮询已暂停"
+  if (status === "preempted") return "日程窗口即将开始，轮询已暂停"
   return `第 ${(runtime.cycle ?? 0) + 1} 轮空闲`
 }
 

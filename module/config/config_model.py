@@ -438,6 +438,39 @@ class ConfigModel(ConfigBase):
             logger.error(e)
             return False
 
+    def schedule_cards(self) -> dict:
+        """返回完整日程卡片（内置固定日程 + 当前启用/自定义设置）。"""
+        from tasks.Script.config_schedule import build_schedule_cards
+
+        return {'schedules': build_schedule_cards(self.script.scheduled.windows)}
+
+    def set_schedule_cards(self, cards: list) -> bool:
+        """保存日程卡片设置，并同步对应任务的 scheduler.enable。"""
+        from tasks.Script.config_schedule import cards_to_windows, ScheduledTasks
+
+        try:
+            windows = cards_to_windows(cards)
+            self.script.scheduled = ScheduledTasks(windows=windows)
+            enabled_tasks: dict[str, bool] = {}
+            for window in windows:
+                task = str(window.task or '').strip()
+                if not task:
+                    continue
+                enabled_tasks[task] = enabled_tasks.get(task, False) or bool(window.enable)
+            for task, enabled in enabled_tasks.items():
+                try:
+                    task_model = getattr(self, convert_to_underscore(task), None)
+                    if task_model is not None and getattr(task_model, 'scheduler', None) is not None:
+                        task_model.scheduler.enable = enabled
+                except Exception as error:
+                    logger.warning(f'Sync scheduler enable for {task} failed: {error}')
+            self.save()
+            logger.info(f'Set schedule cards: {self.config_name}')
+            return True
+        except (ValidationError, ValueError) as e:
+            logger.error(e)
+            return False
+
     def team_config(self) -> dict:
         """多账号队伍协同配置。"""
         return self.script.team.model_dump(mode='json')

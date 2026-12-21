@@ -275,12 +275,13 @@ async def script_set_rest_schedule(script_name: str, payload: dict = Body(...)):
 
 @script_app.get('/{script_name}/schedule')
 async def script_schedule(script_name: str):
-    """定时任务：执行窗口 + 每个任务的 scheduler 状态。"""
+    """日程：执行窗口 + 内置日程卡片 + 每个任务的 scheduler 状态。"""
     if script_name not in mm.all_script_files():
         raise HTTPException(status_code=404, detail=f'Instance {script_name} not found')
     config = mm.config_cache(script_name)
     return {
         'windows': config.model.scheduled_tasks()['windows'],
+        'schedules': config.model.schedule_cards()['schedules'],
         'summary': config.model.task_summary(),
         'mode': getattr(config.script.optimization.schedule_mode, 'value',
                         config.script.optimization.schedule_mode),
@@ -289,9 +290,16 @@ async def script_schedule(script_name: str):
 
 @script_app.put('/{script_name}/schedule')
 async def script_set_schedule(script_name: str, payload: dict = Body(...)):
-    """保存定时任务执行窗口。"""
+    """保存内置日程卡片或旧版执行窗口。"""
     if script_name not in mm.all_script_files():
         raise HTTPException(status_code=404, detail=f'Instance {script_name} not found')
+    schedules = payload.get('schedules')
+    if schedules is not None:
+        if not isinstance(schedules, list):
+            raise HTTPException(status_code=400, detail='schedules must be a list')
+        if not mm.config_cache(script_name).model.set_schedule_cards(schedules):
+            raise HTTPException(status_code=400, detail='Invalid schedules')
+        return {'success': True}
     windows = payload.get('windows')
     if windows is not None:
         if not isinstance(windows, list):

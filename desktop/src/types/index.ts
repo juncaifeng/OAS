@@ -134,15 +134,37 @@ export interface RestPayload {
 
 export interface ScheduleWindow {
   task: string
+  preset_id?: string
   enable: boolean
   start: string
   end: string
+  days?: number[]
+  all_day?: boolean
+  lead_minutes: number
+  note: string
+}
+
+export interface ScheduleCard {
+  id: string
+  name: string
+  category: "daily" | "weekly" | "guild" | "custom" | string
+  icon?: string
+  task: string
+  supported: boolean
+  custom: boolean
+  description: string
+  enable: boolean
+  start: string
+  end: string
+  days: number[]
+  all_day: boolean
   lead_minutes: number
   note: string
 }
 
 export interface SchedulePayload {
   windows: ScheduleWindow[]
+  schedules: ScheduleCard[]
   summary: TaskSummaryMap
   mode: ScheduleMode
 }
@@ -311,6 +333,8 @@ export interface TeamStateEntry {
   updated?: string
   stale?: boolean
   leader_config?: string
+  schedule?: { id: string; name: string; task: string; start: string; end: string; all_day: boolean } | null
+  schedule_busy?: boolean
 }
 
 export interface TeamPayload {
