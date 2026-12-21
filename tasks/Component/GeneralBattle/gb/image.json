@@ -36,6 +36,15 @@
     "description": "战斗胜利"
   },
   {
+    "itemName": "victory",
+    "imageName": "gb_victory.png",
+    "roiFront": "140,440,300,160",
+    "roiBack": "100,390,400,250",
+    "method": "Template matching",
+    "threshold": 0.8,
+    "description": "胜利结算界面（需点击继续）"
+  },
+  {
     "itemName": "prepare_dark",
     "imageName": "gb_prepare_dark.png",
     "roiFront": "1131,538,100,100",
