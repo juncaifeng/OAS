@@ -425,6 +425,9 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
             if self.appear_then_click(self.I_WIN, action=action_click ,interval=0.8):
                 # 赢的那个鼓
                 continue
+            if self.appear_then_click(self.I_VICTORY, action=action_click, interval=0.8):
+                # 胜利结算界面：点击任意位置继续，避免等待游戏自动跳过
+                continue
             if self.appear(self.I_GREED_GHOST):
                 # 贪吃鬼
                 logger.info('Win battle')
