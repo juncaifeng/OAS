@@ -33,7 +33,14 @@ from multiprocessing.queues import Queue
 
 from module.base.loop import compare_value, wait_after_poll
 from module.base.rest import evaluate_rest, jitter_absolute, should_skip_rest_for_follow
-from module.base.window import in_window, in_window_prelude, next_window_start
+from module.base.window import (
+    in_window,
+    in_window_prelude,
+    next_window_start,
+    schedule_window_contains,
+    next_schedule_window_start,
+    schedule_prelude_active,
+)
 from module.base.run_history import record_run, record_skip, trim_history
 from module.team.state import write_state as write_team_state, read_team, resolve_team_code, find_leader, fresh_members
 from module.team.roles import apply_role_to_task, extend_invite_wait, TEAM_TASK_KEYS
@@ -617,32 +624,47 @@ class Script:
         cutoff = now - timedelta(hours=6)
         self._skip_guard = {item: at for item, at in self._skip_guard.items() if at >= cutoff}
 
-    def _schedule_window(self, task: str):
+    def _effective_schedule_windows(self):
+        try:
+            from tasks.Script.config_schedule import effective_schedule_windows
+            return effective_schedule_windows(self.config.script.scheduled.windows)
+        except Exception:
+            return []
+
+    def _schedule_windows_for(self, task: str):
         key = (task or '').strip().lower()
-        for item in self.config.script.scheduled.windows:
-            if item.enable and item.task.strip().lower() == key:
-                return item
-        return None
+        if not key:
+            return []
+        return [
+            item for item in self._effective_schedule_windows()
+            if item.enable and str(item.task or '').strip().lower() == key
+        ]
 
     def _window_ready(self, task: str) -> bool:
         """窗口外不执行，并把 next_run 顺延到下一次窗口开始。"""
-        item = self._schedule_window(task)
-        if item is None:
+        windows = self._schedule_windows_for(task)
+        if not windows:
             return True
         now = datetime.now()
-        if in_window(now, item.start, item.end):
+        if any(schedule_window_contains(now, item.start, item.end, item.days, item.all_day) for item in windows):
             return True
-        target = next_window_start(now, item.start, item.end)
-        logger.info(f'Schedule window {item.start}-{item.end}: `{task}` postponed to {target}')
-        self._record_skip(task, f'窗口外（{item.start}-{item.end}）')
+        target = min(
+            next_schedule_window_start(now, item.start, item.end, item.days, item.all_day)
+            for item in windows
+        )
+        label = '/'.join(f'{item.start}-{item.end}' for item in windows)
+        logger.info(f'Schedule window {label}: `{task}` postponed to {target}')
+        self._record_skip(task, f'窗口外（{label}）')
         self.config.task_delay(task=task, success=True, target=target)
         return False
 
     def _scheduled_prelude_active(self) -> bool:
-        """是否处于某个定时任务窗口开始前的抢占区间。"""
+        """是否处于某个日程窗口开始前的抢占区间。"""
         now = datetime.now()
-        for item in self.config.script.scheduled.windows:
-            if item.enable and in_window_prelude(now, item.start, item.end, item.lead_minutes):
+        for item in self._effective_schedule_windows():
+            if not item.enable or not str(item.task or '').strip():
+                continue
+            if schedule_prelude_active(now, item.start, item.end, item.days, item.lead_minutes, item.all_day):
                 return True
         return False
 
@@ -705,6 +727,33 @@ class Script:
             'leader_config': str(getattr(cfg, 'leader_config', '') or ''),
         }
 
+    def _team_refresh_schedule_cache(self) -> None:
+        """在主线程根据当前配置缓存当前日程状态，心跳线程只读取该缓存。"""
+        try:
+            from tasks.Script.config_schedule import schedule_name_for_window
+            now = datetime.now()
+            active = None
+            for item in self._effective_schedule_windows():
+                if not item.enable or not str(item.task or '').strip():
+                    continue
+                if schedule_window_contains(now, item.start, item.end, item.days, item.all_day):
+                    active = {
+                        'id': item.preset_id or item.task,
+                        'name': schedule_name_for_window(item),
+                        'task': item.task,
+                        'start': item.start,
+                        'end': item.end,
+                        'all_day': bool(item.all_day),
+                    }
+                    break
+            running = convert_to_underscore(str(self._team_state.get('task', '') or '')) if self._team_state.get('task') else ''
+            busy = bool(active and running and convert_to_underscore(str(active.get('task', ''))) == running)
+            self._team_state['schedule'] = active
+            self._team_state['schedule_busy'] = busy
+        except Exception:
+            self._team_state.setdefault('schedule', None)
+            self._team_state.setdefault('schedule_busy', False)
+
     def _team_write(self, status: str = None, task: str = None, task_started: str = None) -> None:
         self._team_refresh_cache()
         cache = self._team_cache
@@ -716,6 +765,7 @@ class Script:
             self._team_state['task'] = task
         if task_started is not None:
             self._team_state['task_started'] = task_started
+        self._team_refresh_schedule_cache()
         if self._team_heartbeat_thread is None:
             self._start_team_heartbeat()
         write_team_state(cache['team_code'], self.config_name, {
@@ -724,6 +774,8 @@ class Script:
             'task': self._team_state.get('task', ''),
             'task_started': self._team_state.get('task_started', ''),
             'leader_config': cache.get('leader_config', ''),
+            'schedule': self._team_state.get('schedule'),
+            'schedule_busy': self._team_state.get('schedule_busy', False),
         })
 
     def _team_heartbeat(self) -> None:
@@ -738,6 +790,8 @@ class Script:
                 'task': self._team_state.get('task', ''),
                 'task_started': self._team_state.get('task_started', ''),
                 'leader_config': cache.get('leader_config', ''),
+                'schedule': self._team_state.get('schedule'),
+                'schedule_busy': self._team_state.get('schedule_busy', False),
             })
         except Exception:
             pass
@@ -769,14 +823,19 @@ class Script:
             if not members:
                 logger.warning('Team leader: no online members, continue')
                 return
-            pending = [m for m in members if str(m.get('status', '')) != 'ready']
+            pending = [
+                m for m in members
+                if str(m.get('status', '')) != 'ready' or m.get('schedule_busy')
+            ]
             if not pending:
                 logger.info('Team leader: all members ready, continue')
                 return
             if time.time() - last_log >= 20:
                 last_log = time.time()
                 detail = ', '.join(
-                    f"{m.get('config')}({m.get('status')}/{m.get('task') or '-'})" for m in pending
+                    f"{m.get('config')}({m.get('status')}/{m.get('task') or '-'}"
+                    + (f"/日程:{m.get('schedule', {}).get('name')}" if m.get('schedule') else '')
+                    + ")" for m in pending
                 )
                 logger.info(f'Team leader: still waiting for {detail}')
 
@@ -904,6 +963,7 @@ class Script:
         deadline = time.time() + max(0, seconds)
         while time.time() < deadline:
             time.sleep(min(5, max(0, deadline - time.time())))
+            self._team_refresh_schedule_cache()
             self._team_heartbeat()
             mode = getattr(self.config.script.optimization.schedule_mode, 'value',
                            self.config.script.optimization.schedule_mode)

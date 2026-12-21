@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core"
 import type { TranslationMap } from "@/lib/i18n"
-import type { BackendInfo, DeploySettings, DeviceBindingInfo, DeviceOptions, DeviceStatus, HealthInfo, LogTail, LoopPlan, LoopState, RestPayload, RestSchedule, SchedulePayload, ScheduleWindow, ScriptMenu, StatsPayload, TaskConfig, TaskSummaryMap, TeamConfig, TeamPayload } from "@/types"
+import type { BackendInfo, DeploySettings, DeviceBindingInfo, DeviceOptions, DeviceStatus, HealthInfo, LogTail, LoopPlan, LoopState, RestPayload, RestSchedule, ScheduleCard, SchedulePayload, ScheduleWindow, ScriptMenu, StatsPayload, TaskConfig, TaskSummaryMap, TeamConfig, TeamPayload } from "@/types"
 
 const isTauri = "__TAURI_INTERNALS__" in window
 let apiBasePromise: Promise<string> | undefined
@@ -94,6 +94,11 @@ export const api = {
     request<{ success: boolean }>(`/${encodeURIComponent(instance)}/schedule`, {
       method: "PUT",
       body: JSON.stringify({ windows }),
+    }),
+  setScheduleCards: (instance: string, schedules: ScheduleCard[]) =>
+    request<{ success: boolean }>(`/${encodeURIComponent(instance)}/schedule`, {
+      method: "PUT",
+      body: JSON.stringify({ schedules }),
     }),
   stats: (instance: string, range: string) =>
     request<StatsPayload>(`/${encodeURIComponent(instance)}/stats?range=${encodeURIComponent(range)}`),
