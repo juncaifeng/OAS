@@ -279,9 +279,20 @@ async def script_schedule(script_name: str):
     if script_name not in mm.all_script_files():
         raise HTTPException(status_code=404, detail=f'Instance {script_name} not found')
     config = mm.config_cache(script_name)
+    schedules = config.model.schedule_cards()['schedules']
+    try:
+        from module.base.schedule_progress import used_count
+        for card in schedules:
+            count = int(card.get('count', 0) or 0)
+            period = str(card.get('period', 'daily') or 'daily')
+            used = used_count(script_name, card.get('id', ''), period) if count > 0 else 0
+            card['used'] = used
+            card['remaining'] = None if count <= 0 else max(0, count - used)
+    except Exception:
+        pass
     return {
         'windows': config.model.scheduled_tasks()['windows'],
-        'schedules': config.model.schedule_cards()['schedules'],
+        'schedules': schedules,
         'summary': config.model.task_summary(),
         'mode': getattr(config.script.optimization.schedule_mode, 'value',
                         config.script.optimization.schedule_mode),
