@@ -632,31 +632,101 @@ class Script:
             return []
 
     def _schedule_windows_for(self, task: str):
-        key = (task or '').strip().lower()
+        key = convert_to_underscore(str(task or '').strip())
         if not key:
             return []
         return [
             item for item in self._effective_schedule_windows()
-            if item.enable and str(item.task or '').strip().lower() == key
+            if item.enable and convert_to_underscore(str(item.task or '').strip()) == key
         ]
 
+    def _schedule_card_id(self, item) -> str:
+        return str(getattr(item, 'preset_id', '') or f'{item.task}:{item.start}-{item.end}')
+
+    def _schedule_remaining(self, item) -> int | None:
+        """返回当前周期剩余次数；None 表示不限次数。"""
+        try:
+            count = int(getattr(item, 'count', 0) or 0)
+            if count <= 0:
+                return None
+            from module.base.schedule_progress import used_count
+            period = str(getattr(item, 'period', 'daily') or 'daily')
+            used = used_count(self.config_name, self._schedule_card_id(item), period)
+            return max(0, count - used)
+        except Exception:
+            return None
+
     def _window_ready(self, task: str) -> bool:
-        """窗口外不执行，并把 next_run 顺延到下一次窗口开始。"""
+        """窗口/次数不满足时不执行，并把 next_run 顺延到下一次可用时间。"""
         windows = self._schedule_windows_for(task)
         if not windows:
             return True
         now = datetime.now()
-        if any(schedule_window_contains(now, item.start, item.end, item.days, item.all_day) for item in windows):
+        available = [item for item in windows if self._schedule_remaining(item) != 0]
+        if not available:
+            from module.base.schedule_progress import next_period_reset
+            periods = {str(getattr(item, 'period', 'daily') or 'daily') for item in windows}
+            target = min(next_period_reset(period, now) for period in periods)
+            logger.info(f'Schedule quota reached: `{task}` postponed to {target}')
+            self._record_skip(task, '日程次数已用完')
+            self.config.task_delay(task=task, success=True, target=target)
+            return False
+        if any(schedule_window_contains(now, item.start, item.end, item.days, item.all_day) for item in available):
             return True
         target = min(
             next_schedule_window_start(now, item.start, item.end, item.days, item.all_day)
-            for item in windows
+            for item in available
         )
-        label = '/'.join(f'{item.start}-{item.end}' for item in windows)
+        label = '/'.join(f'{item.start}-{item.end}' for item in available)
         logger.info(f'Schedule window {label}: `{task}` postponed to {target}')
         self._record_skip(task, f'窗口外（{label}）')
         self.config.task_delay(task=task, success=True, target=target)
         return False
+
+    def _schedule_record_run(self, task_name: str, success: bool) -> None:
+        """成功执行日程任务后累计当前生效日程的次数。"""
+        if not success:
+            return
+        try:
+            from module.base.schedule_progress import record_success
+            now = datetime.now()
+            matched = [
+                item for item in self._schedule_windows_for(task_name)
+                if schedule_window_contains(now, item.start, item.end, item.days, item.all_day)
+            ]
+            for item in matched:
+                if int(getattr(item, 'count', 0) or 0) <= 0:
+                    continue
+                record_success(self.config_name, self._schedule_card_id(item), item.period)
+        except Exception as error:
+            logger.warning(f'Schedule progress record failed: {error}')
+
+    def _schedule_prepare_next_run(self, task_name: str) -> None:
+        """当前日程还有剩余次数且仍在窗口内时，安排下一次执行。"""
+        try:
+            now = datetime.now()
+            active = []
+            for item in self._schedule_windows_for(task_name):
+                if not schedule_window_contains(now, item.start, item.end, item.days, item.all_day):
+                    continue
+                remaining = self._schedule_remaining(item)
+                if remaining is not None and remaining > 0:
+                    active.append(item)
+            if not active:
+                return
+            key = convert_to_underscore(str(task_name or ''))
+            self._due_guard = {
+                task: at for task, at in self._due_guard.items()
+                if convert_to_underscore(str(task)) != key
+            }
+            self.config.task_delay(
+                task=task_name,
+                success=True,
+                target=now + timedelta(seconds=30),
+                server=False,
+            )
+        except Exception as error:
+            logger.warning(f'Schedule prepare next run failed: {error}')
 
     def _scheduled_prelude_active(self) -> bool:
         """是否处于某个日程窗口开始前的抢占区间。"""
@@ -1005,6 +1075,8 @@ class Script:
         self.anti_ban_guard.record_active((datetime.now() - started).total_seconds())
         if command not in ('LoopProbe', 'Restart', 'GotoMain', 'TeamWatch'):
             record_run(self.config_name, command, 'loop', started, datetime.now(), success)
+            self._schedule_record_run(command, success)
+            self._schedule_prepare_next_run(command)
 
         # In time mode task_call('Restart') is picked up by next_run. Loop mode
         # has no next_run, so run it immediately when a task requested it.
@@ -1445,6 +1517,8 @@ class Script:
             logger.info(f'Scheduler: End task `{task}`')
             if task not in ('Restart', 'GotoMain'):
                 record_run(self.config_name, task, 'time', _task_start, datetime.now(), success)
+                self._schedule_record_run(task, success)
+                self._schedule_prepare_next_run(task)
             self.is_first_task = False
             self.anti_ban_guard.record_active((datetime.now() - _task_start).total_seconds())
 

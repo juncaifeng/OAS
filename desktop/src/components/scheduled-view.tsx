@@ -282,7 +282,7 @@ export function ScheduledView({ instance, translations, state, onStart, onStop, 
               <span className="text-base">{CARD_ICONS[card.icon ?? "custom"] ?? "📅"}</span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-medium">{card.name}</p>
-                <p className="text-[10px] text-muted-foreground">{formatCardTime(card)} · {formatDays(card.days)}</p>
+                <p className="text-[10px] text-muted-foreground">{formatCardTime(card)} · {formatDays(card.days)} · {formatQuota(card)}</p>
               </div>
               <Badge variant={active ? "success" : "outline"} className="shrink-0 text-[9px]">{active ? "进行中" : "待开始"}</Badge>
             </button>
@@ -335,7 +335,7 @@ function ScheduleCardView({ card, busy, onToggle, onDetail }: {
           {!card.supported && <Badge variant="outline" className="h-4 px-1.5 text-[9px]">仅提醒</Badge>}
           {card.custom && <Badge variant="outline" className="h-4 px-1.5 text-[9px]">可自定</Badge>}
         </div>
-        <p className="mt-1 font-mono text-xs text-muted-foreground">{formatCardTime(card)}</p>
+        <p className="mt-1 font-mono text-xs text-muted-foreground">{formatCardTime(card)} · <span className="font-sans text-[11px] text-foreground/80">{formatQuota(card)}</span></p>
         <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{formatDays(card.days)} · {card.description}</p>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1.5 sm:flex-row sm:items-center">
@@ -386,16 +386,17 @@ function ScheduleCardDialog({ instance, card, translations, summary, onClose, on
   }
 
   const resetTimes = () => {
-    if (draft.id === "demon_encounter") setDraft({ ...draft, start: "17:00", end: "23:00", all_day: false, days: [] })
-    else if (draft.id === "duel") setDraft({ ...draft, start: "12:00", end: "23:00", all_day: false, days: [] })
-    else if (draft.id === "other_world_twilight" || draft.id === "baigui_chess") setDraft({ ...draft, all_day: true, days: [] })
-    else if (draft.id === "coop_duel" || draft.id === "hyakki_duel") setDraft({ ...draft, start: "10:00", end: "23:00", all_day: false, days: [] })
-    else if (draft.id === "area_boss") setDraft({ ...draft, start: "06:00", end: "23:59", all_day: false, days: [] })
-    else if (draft.id === "hunt") setDraft({ ...draft, start: "06:00", end: "23:00", all_day: false, days: [1, 2, 3, 4] })
-    else if (draft.id === "hunt_gate") setDraft({ ...draft, start: "17:00", end: "23:00", all_day: false, days: [5, 6, 7] })
-    else if (draft.id === "abyss_shadows") setDraft({ ...draft, all_day: true, days: [5, 6, 7] })
-    else if (draft.id === "demon_retreat") setDraft({ ...draft, all_day: true, days: [6] })
-    else setDraft({ ...draft, all_day: true, days: [] })
+    const quota = defaultQuota(draft.id)
+    if (draft.id === "demon_encounter") setDraft({ ...draft, start: "17:00", end: "23:00", all_day: false, days: [], ...quota })
+    else if (draft.id === "duel") setDraft({ ...draft, start: "12:00", end: "23:00", all_day: false, days: [], ...quota })
+    else if (draft.id === "other_world_twilight" || draft.id === "baigui_chess") setDraft({ ...draft, all_day: true, days: [], ...quota })
+    else if (draft.id === "coop_duel" || draft.id === "hyakki_duel") setDraft({ ...draft, start: "10:00", end: "23:00", all_day: false, days: [], ...quota })
+    else if (draft.id === "area_boss") setDraft({ ...draft, start: "06:00", end: "23:59", all_day: false, days: [], ...quota })
+    else if (draft.id === "hunt") setDraft({ ...draft, start: "06:00", end: "23:00", all_day: false, days: [1, 2, 3, 4], ...quota })
+    else if (draft.id === "hunt_gate") setDraft({ ...draft, start: "17:00", end: "23:00", all_day: false, days: [5, 6, 7], ...quota })
+    else if (draft.id === "abyss_shadows") setDraft({ ...draft, all_day: true, days: [5, 6, 7], ...quota })
+    else if (draft.id === "demon_retreat") setDraft({ ...draft, all_day: true, days: [6], ...quota })
+    else setDraft({ ...draft, all_day: true, days: [], ...quota })
   }
 
   return <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
@@ -460,6 +461,29 @@ function ScheduleCardDialog({ instance, card, translations, summary, onClose, on
           </div>
         </div>
 
+        <div className="rounded-lg border bg-background/40 p-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium">完成次数</span>
+            <span className="text-[11px] text-muted-foreground">{draft.supported ? `${draft.period === "weekly" ? "每周" : "每天"}重置` : "仅提醒日程"}</span>
+          </div>
+          {draft.supported ? <div className="mt-2 flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 rounded-md border bg-background/60 p-0.5">
+              {(["daily", "weekly"] as const).map((value) => <button
+                key={value}
+                type="button"
+                onClick={() => setDraft({ ...draft, period: value })}
+                className={`rounded px-2 py-1 text-[11px] ${draft.period === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              >{value === "daily" ? "每日" : "每周"}</button>)}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Input type="number" min={0} max={999} className="h-8 w-20" value={draft.count} onChange={(event) => setDraft({ ...draft, count: Math.max(0, Number(event.target.value) || 0) })} />
+              <span className="text-[11px] text-muted-foreground">次/{draft.period === "weekly" ? "周" : "天"}</span>
+            </div>
+            {draft.count > 0 && draft.used !== undefined && <span className="text-[11px] text-muted-foreground">本周期已完成 {draft.used} / {draft.count}</span>}
+          </div> : <p className="mt-2 text-[11px] text-muted-foreground">该日程暂未接入自动任务，不会统计次数。</p>}
+          {draft.supported && <p className="mt-1.5 text-[10px] text-muted-foreground">0 表示不限次数；达到次数后本周期不再自动执行。</p>}
+        </div>
+
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-3 border-b border-border/60 pb-2">
             <span className="text-xs text-muted-foreground">抢占提前量</span>
@@ -501,6 +525,19 @@ function Row({ label, value }: { label: string; value: string }) {
 function formatCardTime(card: ScheduleCard) {
   if (card.all_day) return "全天开放"
   return `${card.start}-${card.end}`
+}
+
+function formatQuota(card: ScheduleCard) {
+  if (!card.supported && card.count <= 0) return "仅提醒"
+  if (card.count <= 0) return "不限次数"
+  return `${card.period === "weekly" ? "每周" : "每天"} ${card.count} 次`
+}
+
+function defaultQuota(id: string): { period: "daily" | "weekly"; count: number } {
+  const weekly = ["duel", "hunt", "hunt_gate", "guild_banquet", "abyss_shadows", "demon_retreat"].includes(id)
+  if (["baigui_chess", "coop_duel", "hyakki_duel"].includes(id)) return { period: "daily", count: 0 }
+  if (id === "demon_encounter") return { period: "daily", count: 2 }
+  return { period: weekly ? "weekly" : "daily", count: 1 }
 }
 
 function formatDays(days: number[]) {

@@ -20,6 +20,13 @@ def test_schedule_presets_match_confirmed_game_times():
 
     assert presets['demon_encounter']['start'] == '17:00'
     assert presets['demon_encounter']['end'] == '23:00'
+    assert presets['demon_encounter']['category'] == 'daily'
+    assert presets['demon_encounter']['period'] == 'daily'
+    assert presets['demon_encounter']['count'] == 2
+
+    assert presets['duel']['category'] == 'weekly'
+    assert presets['duel']['period'] == 'weekly'
+    assert presets['duel']['count'] >= 1
 
     gate = presets['hunt_gate']
     assert gate['days'] == [5, 6, 7]
@@ -79,6 +86,8 @@ def test_cards_roundtrip_and_preserve_days_and_enable():
     rebuilt = {card['id']: card for card in build_schedule_cards(windows)}
     assert rebuilt['hunt_gate']['enable'] is True
     assert rebuilt['hunt_gate']['note'] == '周五晚'
+    assert rebuilt['hunt_gate']['period'] == 'weekly'
+    assert rebuilt['hunt_gate']['count'] == 1
     assert rebuilt['hunt']['enable'] is False
 
     effective = effective_schedule_windows(windows)
@@ -143,3 +152,42 @@ def test_team_heartbeat_includes_active_schedule():
     assert active['name'] == PRESET_BY_ID['duel']['name']
     assert active['task'] == 'Duel'
     assert fake._team_state['schedule_busy'] is True
+
+
+def test_duel_and_demon_quota_defaults_and_roundtrip():
+    cards = {card['id']: card for card in build_schedule_cards([])}
+    assert cards['duel']['category'] == 'weekly'
+    assert cards['duel']['period'] == 'weekly'
+    assert cards['demon_encounter']['period'] == 'daily'
+    assert cards['demon_encounter']['count'] == 2
+
+    cards['duel']['count'] = 3
+    cards['demon_encounter']['count'] = 4
+    windows = cards_to_windows(list(cards.values()))
+    duel = next(item for item in windows if item.preset_id == 'duel')
+    demon = next(item for item in windows if item.preset_id == 'demon_encounter')
+    assert (duel.period, duel.count) == ('weekly', 3)
+    assert (demon.period, demon.count) == ('daily', 4)
+    rebuilt = {card['id']: card for card in build_schedule_cards(windows)}
+    assert rebuilt['duel']['count'] == 3
+    assert rebuilt['demon_encounter']['count'] == 4
+
+
+def test_schedule_progress_counts_and_period_reset(monkeypatch, tmp_path):
+    import module.base.schedule_progress as progress
+    from datetime import date
+
+    monkeypatch.setattr(progress, 'data_path', lambda *parts: tmp_path.joinpath(*parts))
+    assert progress.period_key('daily', date(2026, 12, 21)) == '2026-12-21'
+    assert progress.period_key('weekly', date(2026, 12, 21)) == '2026-W52'
+    assert progress.next_period_reset('weekly', datetime(2026, 12, 21, 18, 0)) == datetime(2026, 12, 28, 0, 0)
+
+    assert progress.record_success('oas1', 'demon_encounter', 'daily') == 1
+    assert progress.record_success('oas1', 'demon_encounter', 'daily') == 2
+    assert progress.used_count('oas1', 'demon_encounter', 'daily') == 2
+
+    # 模拟进入下一个周期：旧的 period_key 不再计入
+    data = progress.load_progress('oas1')
+    data['demon_encounter']['period_key'] = '2000-01-01'
+    progress.progress_path('oas1').write_text(__import__('json').dumps(data), encoding='utf-8')
+    assert progress.used_count('oas1', 'demon_encounter', 'daily') == 0

@@ -158,6 +158,10 @@ export interface ScheduleCard {
   end: string
   days: number[]
   all_day: boolean
+  period: "daily" | "weekly" | string
+  count: number
+  used?: number
+  remaining?: number | null
   lead_minutes: number
   note: string
 }
