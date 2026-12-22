@@ -656,6 +656,15 @@ class Script:
         except Exception:
             return None
 
+    def _schedule_ready_now(self, task: str) -> bool:
+        """当前任务是否有已启用、在窗口内且还有次数的日程。"""
+        now = datetime.now()
+        for item in self._schedule_windows_for(task):
+            if schedule_window_contains(now, item.start, item.end, item.days, item.all_day) \
+                    and self._schedule_remaining(item) != 0:
+                return True
+        return False
+
     def _window_ready(self, task: str) -> bool:
         """窗口/次数不满足时不执行，并把 next_run 顺延到下一次可用时间。"""
         windows = self._schedule_windows_for(task)
@@ -1023,7 +1032,23 @@ class Script:
             logger.info(f'Team follower: leader `{leader_name}` is doing `{task}`, sync break')
             self._loop_run_task(task)
             return True
-        # 其他单人任务不跟随
+        # 单人日程（例如斗技/逢魔）：队员不组队，但同一任务周期内并行完成自己的同名日程
+        follow_key = f'solo:{key}'
+        if self._schedule_ready_now(task):
+            if getattr(self, '_team_last_task', '') == follow_key and getattr(self, '_team_last_epoch', '') == epoch:
+                self._loop_sleep(5)
+                return True
+            self._team_last_task = follow_key
+            self._team_last_epoch = epoch
+            logger.info(f'Team follower: leader `{leader_name}` runs solo schedule `{task}`, run own `{task}` in parallel')
+            self._loop_run_task(task)
+            self._loop_sleep(2)
+            return True
+        # 没有同名日程时，也允许自己的其它到点日程执行，避免一直干等
+        run_due = getattr(self, '_run_due_scheduled', None)
+        if run_due is not None and run_due():
+            self._loop_sleep(2)
+            return True
         self._loop_sleep(5)
         return True
 

@@ -248,3 +248,53 @@ def test_apply_role_to_task_overrides_user_status_and_invite_wait():
     assert model.orochi.invite_config.wait_time.minute + model.orochi.invite_config.wait_time.hour * 60 == 30
     # 已经足够长时不重复修改
     assert extend_invite_wait(model.orochi, 30) == 0
+
+
+def test_member_runs_same_solo_schedule_in_parallel(monkeypatch):
+    import script as script_module
+    from script import Script
+    from tasks.Script.config_team import TeamConfig, TeamRole
+
+    class Fake:
+        config_name = "oas1"
+
+        def __init__(self):
+            from types import SimpleNamespace
+            self.calls = []
+            self.config = SimpleNamespace(model=SimpleNamespace(duel=object()))
+            self._team_state = {"status": "standby", "task": "", "task_started": ""}
+            self._team_last_task = ""
+            self._team_last_epoch = ""
+
+        def _team_role(self):
+            return "member"
+
+        def _team_cfg(self):
+            return TeamConfig(role=TeamRole.MEMBER, leader_config="oas2")
+
+        def _team_code(self):
+            return "oas2"
+
+        def _schedule_ready_now(self, task):
+            return task == "Duel"
+
+        def _loop_run_task(self, task):
+            self.calls.append(("run", task))
+            return True
+
+        def _run_due_scheduled(self):
+            return False
+
+        def _loop_sleep(self, seconds):
+            self.calls.append(("sleep", seconds))
+
+    fake = Fake()
+    leader = {"oas2": {"config": "oas2", "role": "leader", "status": "running", "task": "Duel", "task_started": "t1", "valid": True}}
+    monkeypatch.setattr(script_module, "read_team", lambda code: leader)
+
+    assert Script._team_follow(fake) is True
+    assert fake.calls == [("run", "Duel"), ("sleep", 2)]
+    # 同一任务周期内不重复触发
+    fake.calls.clear()
+    assert Script._team_follow(fake) is True
+    assert fake.calls == [("sleep", 5)]
