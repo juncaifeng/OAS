@@ -298,3 +298,42 @@ def test_member_runs_same_solo_schedule_in_parallel(monkeypatch):
     fake.calls.clear()
     assert Script._team_follow(fake) is True
     assert fake.calls == [("sleep", 5)]
+
+
+def test_member_runs_own_active_schedule_before_joining_team(monkeypatch):
+    import script as script_module
+    from script import Script
+    from tasks.Script.config_team import TeamConfig, TeamRole
+
+    class Fake:
+        config_name = "oas2"
+
+        def __init__(self):
+            self.calls = []
+            self._team_state = {"status": "ready", "task": "", "task_started": ""}
+
+        def _team_role(self):
+            return "member"
+
+        def _team_cfg(self):
+            return TeamConfig(role=TeamRole.MEMBER, leader_config="oas3")
+
+        def _team_code(self):
+            return "oas2"
+
+        def _pending_schedule_task(self):
+            return "Hunt"
+
+        def _loop_run_task(self, task):
+            self.calls.append(("run", task))
+            return True
+
+        def _loop_sleep(self, seconds):
+            self.calls.append(("sleep", seconds))
+
+    fake = Fake()
+    leader = {"oas3": {"config": "oas3", "role": "leader", "status": "waiting", "task": "", "task_started": "", "valid": True}}
+    monkeypatch.setattr(script_module, "read_team", lambda code: leader)
+
+    assert Script._team_follow(fake) is True
+    assert fake.calls == [("run", "Hunt"), ("sleep", 2)]

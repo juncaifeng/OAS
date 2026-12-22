@@ -656,6 +656,33 @@ class Script:
         except Exception:
             return None
 
+    def _pending_schedule_task(self) -> str:
+        """返回当前窗口内待执行的个人日程任务（排除组队任务）。"""
+        try:
+            model = self.config.model
+        except Exception:
+            return ''
+        now = datetime.now()
+        for item in self._effective_schedule_windows():
+            task = str(item.task or '').strip()
+            if not item.enable or not task:
+                continue
+            if not schedule_window_contains(now, item.start, item.end, item.days, item.all_day):
+                continue
+            if self._schedule_remaining(item) == 0:
+                continue
+            key = convert_to_underscore(task)
+            if key in TEAM_TASK_KEYS:
+                continue
+            task_model = getattr(model, key, None)
+            if task_model is None:
+                continue
+            scheduler = getattr(task_model, 'scheduler', None)
+            if scheduler is not None and not getattr(scheduler, 'enable', False):
+                continue
+            return task
+        return ''
+
     def _schedule_ready_now(self, task: str) -> bool:
         """当前任务是否有已启用、在窗口内且还有次数的日程。"""
         now = datetime.now()
@@ -827,7 +854,15 @@ class Script:
                     break
             running = convert_to_underscore(str(self._team_state.get('task', '') or '')) if self._team_state.get('task') else ''
             busy = bool(active and running and convert_to_underscore(str(active.get('task', ''))) == running)
+            pending = ''
+            try:
+                pending = self._pending_schedule_task()
+            except Exception:
+                pending = ''
+            if pending:
+                busy = True
             self._team_state['schedule'] = active
+            self._team_state['pending_schedule'] = pending
             self._team_state['schedule_busy'] = busy
         except Exception:
             self._team_state.setdefault('schedule', None)
@@ -854,6 +889,7 @@ class Script:
             'task_started': self._team_state.get('task_started', ''),
             'leader_config': cache.get('leader_config', ''),
             'schedule': self._team_state.get('schedule'),
+            'pending_schedule': self._team_state.get('pending_schedule', ''),
             'schedule_busy': self._team_state.get('schedule_busy', False),
         })
 
@@ -870,6 +906,7 @@ class Script:
                 'task_started': self._team_state.get('task_started', ''),
                 'leader_config': cache.get('leader_config', ''),
                 'schedule': self._team_state.get('schedule'),
+                'pending_schedule': self._team_state.get('pending_schedule', ''),
                 'schedule_busy': self._team_state.get('schedule_busy', False),
             })
         except Exception:
@@ -977,6 +1014,18 @@ class Script:
         # 未配置队长实例时不接管队列，保持普通轮询行为
         if not leader_config:
             return False
+        # 队员当前有处于窗口内且还有次数的个人日程（如狩猎战/斗技）时，先完成自己的日程
+        pending = ''
+        try:
+            pending_fn = getattr(self, '_pending_schedule_task', None)
+            pending = pending_fn() if pending_fn is not None else ''
+        except Exception:
+            pending = ''
+        if pending:
+            logger.info(f'Team follower: own schedule `{pending}` is active, run before following leader')
+            self._loop_run_task(pending)
+            self._loop_sleep(2)
+            return True
         try:
             states = read_team(self._team_code())
             leader = find_leader(states, leader_config)
