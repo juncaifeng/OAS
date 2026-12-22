@@ -564,6 +564,10 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
         队员接受邀请
         :return:
         """
+        # 已经在队伍/房间中时忽略重复邀请：此时再点“接受/确认”可能触发
+        # 离队确认，导致自己被弹出房间并把后续邀请误判为拒绝入队。
+        if self.is_in_room():
+            return False
         if not self.appear(self.I_I_ACCEPT):
             return False
         logger.info('Click accept')
