@@ -25,35 +25,25 @@ TARGET_SIZE = (1280, 720)
 
 # MuMu 12/15 多开端口：实例 0 = 16384，实例 1 = 16416，每多开一个 +32；
 # 后面是旧版 MuMu 6 / 通用 / 夜神端口。
-ADB_AUTO_SERIALS = (
-    tuple(f"127.0.0.1:{16384 + 32 * index}" for index in range(8))
-    + ("127.0.0.1:7555", "127.0.0.1:5555", "127.0.0.1:62001")
+from module.device.adb_devices import (
+    ADB_AUTO_SERIALS,
+    get_adb_device_info,
+    list_adb_devices,
+    select_adb_device,
 )
 _ADB_LAST_ATTEMPT = 0.0
-_ADB_IDENTITY_CACHE: dict[str, tuple[str, float]] = {}
 
 
 def _adb_identity(serial: str) -> str:
-    """读取设备 boot_id，用于识别“同一模拟器的多个端口”。"""
-    cached = _ADB_IDENTITY_CACHE.get(serial)
-    if cached and time.time() - cached[1] < 60:
-        return cached[0]
+    """获取设备稳定标识（android_id 优先，boot_id/serial 兜底）。"""
     try:
-        import adbutils
-
-        result = subprocess.run(
-            [adbutils.adb_path(), "-s", serial, "shell", "cat", "/proc/sys/kernel/random/boot_id"],
-            capture_output=True, timeout=4,
-        )
-        identity = result.stdout.decode("utf-8", errors="ignore").strip()
+        return str(get_adb_device_info(serial).get('device_id') or '')
     except Exception:
-        identity = ""
-    _ADB_IDENTITY_CACHE[serial] = (identity, time.time())
-    return identity
+        return ''
 
 
 def dedupe_device_serials(serials: list[str], identities: dict[str, str]) -> list[str]:
-    """按设备 boot_id 去重；保留列表靠前的 serial（优先 MuMu 16xxx 主端口）。"""
+    """按设备稳定身份去重，保留列表靠前 serial（只留 MuMu 16xxx 主端口）。"""
     seen = set()
     result = []
     for serial in serials:
@@ -63,6 +53,24 @@ def dedupe_device_serials(serials: list[str], identities: dict[str, str]) -> lis
         seen.add(key)
         result.append(serial)
     return result
+
+
+def _migrate_explicit_binding(config, devices: list[dict] | None = None) -> None:
+    """把旧版显式 serial 绑定迁移为稳定 device_id 绑定。"""
+    try:
+        device = config.script.device
+        serial = str(getattr(device, 'serial', '') or '')
+        if not serial or serial == 'auto' or str(getattr(device, 'bound_device_id', '') or '').strip():
+            return
+        devices = devices if devices is not None else list_adb_devices(config=config, auto_connect=True)
+        match = next((item for item in devices if item.get('serial') == serial), None)
+        if not match or not match.get('device_id'):
+            return
+        device.bound_device_id = str(match.get('device_id') or '')
+        device.bound_device_name = str(match.get('name') or match.get('model') or '')
+        config.save()
+    except Exception:
+        pass
 
 
 def _config(instance: str):
@@ -143,52 +151,8 @@ def _auto_connect_enabled() -> bool:
 
 
 def _adb_devices(config=None, auto_connect: bool = False) -> list[dict]:
-    """列出 ADB 设备：自动连接 MuMu 多开端口，并按设备 boot_id 去重。
-
-    同一个 MuMu 实例可能同时监听 16384 / 7555 / 5555，去重后只保留排在前面的
-    主端口（16xxx），避免界面出现两个指向同一模拟器的 serial。
-    """
-    try:
-        from adbutils import AdbClient
-
-        client = AdbClient(host="127.0.0.1", port=5037)
-        current = [device.serial for device in client.device_list()]
-
-        configured = str(getattr(config.script.device, "serial", "") or "") if config is not None else ""
-
-        # 避免心跳每 5 秒都发起一轮 connect
-        global _ADB_LAST_ATTEMPT
-        now = time.time()
-        if auto_connect and now - _ADB_LAST_ATTEMPT >= 10:
-            _ADB_LAST_ATTEMPT = now
-            candidates: list[str] = []
-            if configured and configured != "auto" and ":" in configured and not configured.startswith("emulator-"):
-                candidates.append(configured)
-            candidates.extend(serial for serial in ADB_AUTO_SERIALS if serial not in candidates)
-            for serial in candidates:
-                if serial in current:
-                    continue
-                try:
-                    client.connect(serial)
-                except Exception:
-                    continue
-            current = [device.serial for device in client.device_list()]
-
-        ordered: list[str] = []
-        if configured and configured != "auto" and configured in current:
-            ordered.append(configured)
-        for serial in ADB_AUTO_SERIALS:
-            if serial in current and serial not in ordered:
-                ordered.append(serial)
-        for serial in current:
-            if serial not in ordered:
-                ordered.append(serial)
-
-        identities = {serial: _adb_identity(serial) for serial in ordered}
-        serials = dedupe_device_serials(ordered, identities)
-        return [{"serial": serial} for serial in serials]
-    except Exception:
-        return []
+    """列出 ADB 设备（含名称/型号/稳定 ID），自动连接 MuMu 多开端口并按设备去重。"""
+    return list_adb_devices(config=config, auto_connect=auto_connect)
 
 
 def _desktop_state(config) -> dict:
@@ -263,29 +227,39 @@ def _adb_resolution(serial: str) -> str | None:
 
 def _adb_selection(config) -> tuple[str, list[dict], str | None]:
     serial = str(getattr(config.script.device, "serial", "") or "")
+    bound_device_id = str(getattr(config.script.device, "bound_device_id", "") or "")
     devices = _adb_devices(config, auto_connect=_auto_connect_enabled())
-    if serial == "auto":
-        selected = devices[0]["serial"] if devices else None
-    else:
-        selected = serial if any(device["serial"] == serial for device in devices) else None
+    selected = select_adb_device(devices, serial, bound_device_id)
     return serial, devices, selected
 
 
 def _adb_state(config) -> dict:
     serial, devices, selected = _adb_selection(config)
+    bound_device_id = str(getattr(config.script.device, "bound_device_id", "") or "")
+    bound_device_name = str(getattr(config.script.device, "bound_device_name", "") or "")
+    selected_info = next((item for item in devices if item.get("serial") == selected), None)
     found = selected is not None
     resolution = _adb_resolution(selected) if selected else None
     resolution_ok = resolution in (None, "1280x720")
 
     issues = []
     if not found:
-        issues.append("未检测到 ADB 设备（serial=auto）" if serial == "auto" else f"未找到 ADB 设备 {serial}")
+        if bound_device_id:
+            issues.append(f"绑定的设备未连接：{bound_device_name or bound_device_id}（不会自动改用其他设备，请启动该模拟器或重新绑定）")
+        elif serial == "auto":
+            issues.append("未检测到 ADB 设备（serial=auto）")
+        else:
+            issues.append(f"未找到 ADB 设备 {serial}")
     if resolution and not resolution_ok:
-        issues.append(f"模拟器分辨率 {resolution}，请在 MuMu 设置中改为 1280x720")
+        issues.append(f"模拟器分辨率 {resolution}，请在 MuMu 设置改为 1280x720")
 
     return {
         "serial": serial,
+        "bound_device_id": bound_device_id,
+        "bound_device_name": bound_device_name,
         "selected": selected,
+        "selected_name": (selected_info or {}).get("name", ""),
+        "selected_model": (selected_info or {}).get("model", ""),
         "devices": devices,
         "resolution": resolution,
         "resolution_ok": resolution_ok,
@@ -324,6 +298,7 @@ def _status(instance: str, config) -> dict:
 
 
 def _options(config) -> dict:
+    _migrate_explicit_binding(config)
     desktop = _desktop_state(config)
     return {
         "desktop": desktop,
@@ -337,18 +312,38 @@ async def device_bindings():
     """所有实例的设备绑定，用于在设备页显示“哪个端口属于哪个实例”。"""
     def collect():
         result = []
+        devices = _adb_devices(None, auto_connect=_auto_connect_enabled())
         for name in mm.all_script_files():
             try:
                 config = mm.config_cache(name)
             except Exception:
                 continue
             process = mm.script_process.get(name)
+            if not config.script.desktop.enable:
+                _migrate_explicit_binding(config, devices)
             serial = str(getattr(config.script.device, "serial", "") or "")
+            bound_id = str(getattr(config.script.device, "bound_device_id", "") or "")
+            bound_name = str(getattr(config.script.device, "bound_device_name", "") or "")
+            mode = "desktop" if config.script.desktop.enable else "adb"
+            match = None
+            if mode == "adb":
+                if bound_id:
+                    match = next((item for item in devices if item.get("device_id") == bound_id
+                                  or item.get("android_id") == bound_id or item.get("boot_id") == bound_id), None)
+                elif serial and serial != "auto":
+                    match = next((item for item in devices if item.get("serial") == serial), None)
+            device_id = bound_id or (str(match.get("device_id") or "") if match else "")
+            device_name = (str(match.get("name") or "") if match else "") or bound_name
+            resolved_serial = str(match.get("serial") or "") if match else (serial if serial != "auto" else "")
             result.append({
                 "config": name,
-                "mode": "desktop" if config.script.desktop.enable else "adb",
+                "mode": mode,
                 "serial": serial,
-                "device_id": _adb_identity(serial) if serial and serial != "auto" else "",
+                "device_id": device_id,
+                "device_name": device_name or ("自动选择" if mode == "adb" and serial == "auto" and not bound_id else ""),
+                "resolved_serial": resolved_serial,
+                "model": str(match.get("model") or "") if match else "",
+                "online": bool(match) if mode == "adb" and (bound_id or serial != "auto") else False,
                 "desktop_handle": str(getattr(config.script.device, "handle", "") or ""),
                 "desktop_title": str(getattr(config.script.desktop, "window_title", "") or ""),
                 "state": int(process.state) if process is not None else 0,

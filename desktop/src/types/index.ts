@@ -253,10 +253,25 @@ export interface DesktopDeviceState {
   ready: boolean
 }
 
+export interface AdbDeviceInfo {
+  serial: string
+  name?: string
+  model?: string
+  device_id?: string
+  android_id?: string
+  boot_id?: string
+  mumu_name?: string
+  mumu_index?: number | null
+}
+
 export interface AdbDeviceState {
   serial: string
+  bound_device_id?: string
+  bound_device_name?: string
   selected: string | null
-  devices: Array<{ serial: string }>
+  selected_name?: string
+  selected_model?: string
+  devices: AdbDeviceInfo[]
   resolution: string | null
   resolution_ok: boolean
   ready: boolean
@@ -353,6 +368,10 @@ export interface DeviceBindingInfo {
   mode: "desktop" | "adb"
   serial: string
   device_id?: string
+  device_name?: string
+  resolved_serial?: string
+  model?: string
+  online?: boolean
   desktop_handle: string
   desktop_title: string
   state: number

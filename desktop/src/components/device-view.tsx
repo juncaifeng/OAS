@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { api } from "@/lib/api"
-import type { DeviceBindingInfo, DeviceOptions, DeviceStatus, DeviceWindow } from "@/types"
+import type { AdbDeviceInfo, DeviceBindingInfo, DeviceOptions, DeviceStatus, DeviceWindow } from "@/types"
 
 interface DeviceViewProps {
   instance: string
@@ -84,8 +84,20 @@ export function DeviceView({ instance, onRestart, status, statusError, refreshSt
     ["device", "screenshot_method", "enum", "auto"],
     ["device", "control_method", "enum", "minitouch"],
   ]
-  const useAuto = () => apply("auto", [["desktop", "enable", "boolean", false], ["device", "serial", "string", "auto"], ...adbMethods])
-  const bindAdb = (serial: string) => apply(`adb-${serial}`, [["desktop", "enable", "boolean", false], ["device", "serial", "string", serial], ...adbMethods])
+  const useAuto = () => apply("auto", [
+    ["desktop", "enable", "boolean", false],
+    ["device", "serial", "string", "auto"],
+    ["device", "bound_device_id", "string", ""],
+    ["device", "bound_device_name", "string", ""],
+    ...adbMethods,
+  ])
+  const bindAdb = (device: AdbDeviceInfo) => apply(`adb-${device.serial}`, [
+    ["desktop", "enable", "boolean", false],
+    ["device", "serial", "string", device.serial],
+    ["device", "bound_device_id", "string", device.device_id || ""],
+    ["device", "bound_device_name", "string", device.name || device.model || ""],
+    ...adbMethods,
+  ])
   const bindDesktop = (window: DeviceWindow) => apply(`desktop-${window.hwnd}`, [
     ["desktop", "enable", "boolean", true],
     ["device", "handle", "string", window.title],
@@ -148,9 +160,15 @@ export function DeviceView({ instance, onRestart, status, statusError, refreshSt
   const bound = status?.desktop.bound
   const isDesktop = status?.mode === "desktop"
   const bindingMode = isDesktop ? "PC 客户端" : "模拟器 ADB"
+  const selectedDevice = adb?.devices.find((device) => device.serial === adb.selected)
+  const selectedDisplay = selectedDevice?.name || adb?.selected_name || adb?.selected || ""
   const bindingDetail = isDesktop
     ? bound ? `${bound.title} · PID ${bound.pid}` : "已启用桌面模式，未找到客户端窗口"
-    : adb?.selected ? (adb.serial === "auto" ? `自动选择 ${adb.selected}` : adb.selected) : "未检测到 ADB 设备"
+    : adb?.selected
+      ? `${adb.serial === "auto" && !adb.bound_device_id ? "自动选择 " : ""}${selectedDisplay}${selectedDevice?.model && selectedDevice.model !== selectedDisplay ? `（${selectedDevice.model}）` : ""} · ${adb.selected}`
+      : adb?.bound_device_id
+        ? `绑定的设备未连接：${adb.bound_device_name || adb.bound_device_id}（不会改用其他设备）`
+        : "未检测到 ADB 设备"
 
   return <div className="space-y-6">
     <Card className="glass">
@@ -176,13 +194,15 @@ export function DeviceView({ instance, onRestart, status, statusError, refreshSt
         </div>
 
         {bindings.length > 0 && <div className="rounded-lg border bg-background/30 px-4 py-3">
-          <p className="text-xs text-muted-foreground">实例 ↔ 端口（多开时看这里）</p>
+          <p className="text-xs text-muted-foreground">实例 ↔ 设备绑定（显示设备名称与当前端口）</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {bindings.map((item) => {
               const sameDevice = item.device_id ? bindings.filter((other) => other.config !== item.config && other.device_id === item.device_id) : []
+              const showAuto = item.mode === "adb" && item.serial === "auto" && !item.device_id
+              const port = item.resolved_serial || item.serial
               return <span key={item.config} className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] ${sameDevice.length ? "border-amber-500/50 bg-amber-500/10" : item.config === instance ? "border-primary/40 bg-primary/5" : "bg-background/40"}`}>
                 <span className="font-semibold">{item.config}</span>
-                <span className="text-muted-foreground">{item.mode === "desktop" ? "PC 客户端" : item.serial === "auto" ? "自动选择" : item.serial}</span>
+                <span className="text-muted-foreground">{item.mode === "desktop" ? "PC 客户端" : showAuto ? "自动选择" : <>{item.device_name || "未命名设备"}{port && port !== "auto" ? ` · ${port}` : ""}{item.online === false && item.device_id ? "（离线）" : ""}</>}</span>
                 {sameDevice.length > 0 && <span className="text-amber-400">与 {sameDevice.map((other) => other.config).join("、")} 指向同一设备</span>}
               </span>
             })}
@@ -206,22 +226,26 @@ export function DeviceView({ instance, onRestart, status, statusError, refreshSt
       </Card>
 
       <Card className={`glass ${!isDesktop && adb?.serial !== "auto" ? "ring-1 ring-primary/40" : ""}`}>
-        <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-base"><Smartphone className="h-4 w-4 text-primary" />模拟器（ADB）</CardTitle><CardDescription>选择要绑定的 ADB 设备 serial</CardDescription></CardHeader>
+        <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-base"><Smartphone className="h-4 w-4 text-primary" />模拟器（ADB）</CardTitle><CardDescription>选择要绑定的设备；绑定后始终跟踪该设备，端口变化会自动重连</CardDescription></CardHeader>
         <CardContent className="space-y-2">
           {options?.adb.devices.length ? options.adb.devices.map((device) => {
-            const isCurrent = adb?.serial === device.serial
-            const isAutoCurrent = adb?.serial === "auto" && adb?.selected === device.serial
+            const boundId = adb?.bound_device_id
+            const isCurrent = Boolean((boundId && device.device_id === boundId) || (!boundId && adb?.serial === device.serial))
+            const isAutoCurrent = !boundId && adb?.serial === "auto" && adb?.selected === device.serial
+            const boundConfigs = bindings.filter((item) => item.mode === "adb" && (
+              (device.device_id && item.device_id === device.device_id) || (!item.device_id && item.serial === device.serial)
+            ))
+            const others = boundConfigs.filter((item) => item.config !== instance)
             return <div key={device.serial} className={`flex items-center justify-between gap-2 rounded-md border px-3 py-2 ${isCurrent || isAutoCurrent ? "bg-primary/5 ring-1 ring-primary/40" : ""}`}>
               <div className="min-w-0">
-                <p className="truncate font-mono text-xs">{device.serial}</p>
-                {isCurrent && <p className="text-[11px] text-primary">当前绑定</p>}
+                <p className="truncate text-sm font-medium" title={device.name || device.model || device.serial}>{device.name || device.model || device.serial}</p>
+                <p className="truncate font-mono text-[11px] text-muted-foreground">{device.serial}{device.model ? ` · ${device.model}` : ""}</p>
+                {isCurrent && <p className="text-[11px] text-primary">当前绑定{boundId && device.serial !== adb?.serial ? `（自动解析端口）` : ""}</p>}
                 {isAutoCurrent && <p className="text-[11px] text-primary">自动选择</p>}
-                {bindings.filter((item) => item.mode === "adb" && item.serial === device.serial).length > 0 && <p className="text-[11px] text-muted-foreground">
-                  已绑定：{bindings.filter((item) => item.mode === "adb" && item.serial === device.serial).map((item) => item.config).join("、")}
-                </p>}
-                {!isCurrent && !isAutoCurrent && bindings.filter((item) => item.mode === "adb" && item.serial === device.serial && item.config !== instance).length === 0 && <p className="text-[11px] text-muted-foreground">未被其他实例绑定</p>}
+                {others.length > 0 && <p className="text-[11px] text-muted-foreground">已绑定：{others.map((item) => item.config).join("、")}</p>}
+                {!isCurrent && !isAutoCurrent && others.length === 0 && <p className="text-[11px] text-muted-foreground">未被其他实例绑定</p>}
               </div>
-              <Button size="sm" variant="outline" disabled={busy != null || isCurrent} onClick={() => void bindAdb(device.serial)}>{busy === `adb-${device.serial}` ? <LoaderCircle className="animate-spin" /> : null}{isCurrent ? "已绑定" : "绑定"}</Button>
+              <Button size="sm" variant="outline" disabled={busy != null || isCurrent} onClick={() => void bindAdb(device)}>{busy === `adb-${device.serial}` ? <LoaderCircle className="animate-spin" /> : null}{isCurrent ? "已绑定" : "绑定"}</Button>
             </div>
           }) : <p className="py-6 text-center text-xs text-muted-foreground">未检测到 ADB 设备</p>}
         </CardContent>
@@ -263,8 +287,8 @@ export function DeviceView({ instance, onRestart, status, statusError, refreshSt
           <Check ok={Boolean(desktop?.access.oas_admin || desktop?.access.can_access)} label="输入权限" detail={desktop?.access.oas_admin ? "OAS 已是管理员" : "游戏以管理员运行时，OAS 也需要管理员权限"} />
           <Check ok={Boolean(desktop?.install_root)} label="自动启动目录" detail={desktop?.install_root || "未找到 bin/onmyoji.exe"} />
         </> : <>
-          <Check ok={Boolean(adb?.ready)} label="ADB 设备" detail={adb?.devices.length ? `${adb.devices.length} 个设备${adb.selected ? ` · 当前 ${adb.selected}` : ""}` : "未检测到设备"} />
-          <Check ok={Boolean(adb?.serial)} label="当前 serial" detail={adb?.serial || "未设置"} />
+          <Check ok={Boolean(adb?.ready)} label="ADB 设备" detail={adb?.devices.length ? `${adb.devices.length} 个设备${adb.selected ? ` · 当前 ${adb.selected_name ? `${adb.selected_name}（${adb.selected}）` : adb.selected}` : ""}` : "未检测到设备"} />
+          <Check ok={Boolean(adb?.ready)} label="绑定方式" detail={adb?.bound_device_id ? `稳定绑定：${adb.bound_device_name || adb.bound_device_id}${adb.selected ? "" : "（离线）"}` : adb?.serial === "auto" ? "自动选择第一个设备" : `按端口：${adb?.serial || "未设置"}`} />
           <Check ok={Boolean(adb?.resolution_ok)} label="模拟器分辨率" detail={adb?.resolution ? `${adb.resolution}${adb.resolution_ok ? "" : " · 请改为 1280x720"}` : "未知"} />
         </>}
       </CardContent>

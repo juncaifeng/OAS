@@ -67,7 +67,19 @@ class ConnectionAttr:
 
         # Parse custom serial
         # self.serial = str(self.config.Emulator_Serial)
-        self.serial = str(self.config.script.device.serial)
+        serial = str(self.config.script.device.serial)
+        bound_id = str(getattr(self.config.script.device, 'bound_device_id', '') or '').strip()
+        if not self.is_desktop and bound_id:
+            try:
+                from module.device.adb_devices import resolve_bound_serial
+                resolved = resolve_bound_serial(self.config)
+                if resolved:
+                    serial = resolved
+                else:
+                    logger.warning(f'Bound device {bound_id} not found; keep serial {serial}')
+            except Exception as error:
+                logger.warning(f'Resolve bound device failed: {error}')
+        self.serial = serial
         self.serial_check()
         self.config.DEVICE_OVER_HTTP = self.is_over_http
 
