@@ -678,7 +678,17 @@ class Script:
             if task_model is None:
                 continue
             scheduler = getattr(task_model, 'scheduler', None)
-            if scheduler is not None and not getattr(scheduler, 'enable', False):
+            if scheduler is not None:
+                if not getattr(scheduler, 'enable', False):
+                    continue
+                next_run = getattr(scheduler, 'next_run', None)
+                if next_run is not None:
+                    try:
+                        if next_run > now:
+                            continue
+                    except TypeError:
+                        pass
+            if task in getattr(self, '_due_guard', {}):
                 continue
             return task
         return ''
