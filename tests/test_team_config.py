@@ -250,7 +250,7 @@ def test_apply_role_to_task_overrides_user_status_and_invite_wait():
     assert extend_invite_wait(model.orochi, 30) == 0
 
 
-def test_member_runs_same_solo_schedule_in_parallel(monkeypatch):
+def test_member_does_not_run_solo_schedule_while_leader_runs_it(monkeypatch):
     import script as script_module
     from script import Script
     from tasks.Script.config_team import TeamConfig, TeamRole
@@ -263,8 +263,6 @@ def test_member_runs_same_solo_schedule_in_parallel(monkeypatch):
             self.calls = []
             self.config = SimpleNamespace(model=SimpleNamespace(duel=object()))
             self._team_state = {"status": "standby", "task": "", "task_started": ""}
-            self._team_last_task = ""
-            self._team_last_epoch = ""
 
         def _team_role(self):
             return "member"
@@ -276,14 +274,14 @@ def test_member_runs_same_solo_schedule_in_parallel(monkeypatch):
             return "oas2"
 
         def _schedule_ready_now(self, task):
-            return task == "Duel"
+            raise AssertionError("member should not check own solo schedule")
+
+        def _run_due_scheduled(self):
+            raise AssertionError("member should not run own due schedule")
 
         def _loop_run_task(self, task):
             self.calls.append(("run", task))
             return True
-
-        def _run_due_scheduled(self):
-            return False
 
         def _loop_sleep(self, seconds):
             self.calls.append(("sleep", seconds))
@@ -293,14 +291,10 @@ def test_member_runs_same_solo_schedule_in_parallel(monkeypatch):
     monkeypatch.setattr(script_module, "read_team", lambda code: leader)
 
     assert Script._team_follow(fake) is True
-    assert fake.calls == [("run", "Duel"), ("sleep", 2)]
-    # 同一任务周期内不重复触发
-    fake.calls.clear()
-    assert Script._team_follow(fake) is True
     assert fake.calls == [("sleep", 5)]
 
 
-def test_member_runs_own_active_schedule_before_joining_team(monkeypatch):
+def test_member_reports_ready_without_running_own_pending_schedule(monkeypatch):
     import script as script_module
     from script import Script
     from tasks.Script.config_team import TeamConfig, TeamRole
@@ -310,7 +304,7 @@ def test_member_runs_own_active_schedule_before_joining_team(monkeypatch):
 
         def __init__(self):
             self.calls = []
-            self._team_state = {"status": "ready", "task": "", "task_started": ""}
+            self._team_state = {"status": "standby", "task": "", "task_started": ""}
 
         def _team_role(self):
             return "member"
@@ -321,8 +315,11 @@ def test_member_runs_own_active_schedule_before_joining_team(monkeypatch):
         def _team_code(self):
             return "oas2"
 
+        def _team_write(self, status=None, task=None, task_started=None):
+            self.calls.append(("write", status))
+
         def _pending_schedule_task(self):
-            return "Hunt"
+            raise AssertionError("member should not run own pending schedule")
 
         def _loop_run_task(self, task):
             self.calls.append(("run", task))
@@ -336,4 +333,4 @@ def test_member_runs_own_active_schedule_before_joining_team(monkeypatch):
     monkeypatch.setattr(script_module, "read_team", lambda code: leader)
 
     assert Script._team_follow(fake) is True
-    assert fake.calls == [("run", "Hunt"), ("sleep", 2)]
+    assert fake.calls == [("write", "ready"), ("sleep", 2)]
