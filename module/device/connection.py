@@ -775,7 +775,7 @@ class Connection(ConnectionAttr):
                 logger.info(f'{device.serial} ({device.status})')
 
         # Auto device detection
-        if self.config.script.device.serial == 'auto':
+        if self.config.script.device.serial == 'auto' and not getattr(self.config.script.device, 'bound_device_id', ''):
         # if self.config.Emulator_Serial == 'auto':
             if available.count == 0:
                 logger.critical('No available device found, auto device detection cannot work, '

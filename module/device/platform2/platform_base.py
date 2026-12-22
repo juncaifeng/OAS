@@ -56,7 +56,7 @@ class PlatformBase(EmulatorManagerBase):
                 'emulator': self.config.script.device.emulatorinfo_type,
                 'name': self.config.script.device.emulatorinfo_name,
                 'path': self.config.script.device.emulatorinfo_path,
-                'serial': self.config.script.device.serial
+                'serial': getattr(self, 'serial', None) or self.config.script.device.serial
             }
         return result
 

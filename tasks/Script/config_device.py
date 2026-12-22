@@ -53,6 +53,9 @@ class Device(BaseModel):
     # adb 序列号；桌面客户端模式（见 desktop 组）下本字段退场
     serial: str = Field(default="auto",
                         description='serial_help')
+    # 稳定设备绑定：android_id/boot_id；serial 只作为最近一次端口记录
+    bound_device_id: str = Field(default='', description='bound_device_id_help')
+    bound_device_name: str = Field(default='', description='bound_device_name_help')
     # 模拟器模式：窗口标题或句柄编号；桌面客户端模式：客户端窗口标题（留空自动识别）
     handle: str = Field(default='',
                         description='handle_help')
