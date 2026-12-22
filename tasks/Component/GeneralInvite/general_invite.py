@@ -84,8 +84,7 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
 
             if self.timer_emoji and self.timer_emoji.reached():
                 self.timer_emoji.reset()
-                self.appear_then_click(self.I_GI_EMOJI_1)
-                self.appear_then_click(self.I_GI_EMOJI_2)
+                self._click_wait_emoji()
 
             fire = False  # 是否开启挑战
             # 如果这个房间最多只容纳两个人（意思是只可以邀请一个人），且已经邀请一个人了，那就开启挑战
@@ -183,21 +182,39 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
         if not self.is_in_room():
             return False
         logger.info('Exit room')
+        timer = Timer(10)
+        timer.start()
         while 1:
             self.screenshot()
-            if not self.is_in_room() and \
-                    not self.appear_then_click(self.I_UI_CONFIRM, interval=0.8) and \
-                    not self.appear(self.I_BACK_YELLOW):
+            if self.appear(self.I_UI_CONFIRM):
+                self.appear_then_click(self.I_UI_CONFIRM, interval=0.5)
+                continue
+            if not self.is_in_room(is_screenshot=False):
                 break
-            if self.appear_then_click(self.I_UI_CONFIRM, interval=0.5):
-                continue
-            if not self.appear(self.I_UI_CONFIRM) and self.appear_then_click(self.I_BACK_YELLOW, interval=0.8):
+            if self.appear_then_click(self.I_BACK_YELLOW, interval=0.8):
                 self.wait_until_appear(self.I_UI_CONFIRM, wait_time=0.8)
                 continue
-            if not self.appear(self.I_UI_CONFIRM) and self.appear_then_click(self.I_BACK_YELLOW_SEA, interval=0.8):
+            if self.appear_then_click(self.I_BACK_YELLOW_SEA, interval=0.8):
                 self.wait_until_appear(self.I_UI_CONFIRM, wait_time=0.8)
                 continue
+            if timer.reached():
+                logger.warning('Exit room timeout')
+                break
         return True
+
+    def _click_wait_emoji(self):
+        """等待期间点表情防挂机，但不要把重复表情点击计成卡死点击。"""
+        self.appear_then_click(self.I_GI_EMOJI_1)
+        self.appear_then_click(self.I_GI_EMOJI_2)
+        device = getattr(self, 'device', None)
+        remove = getattr(device, 'click_record_remove', None)
+        if remove is None:
+            return
+        for button in (self.I_GI_EMOJI_1, self.I_GI_EMOJI_2):
+            try:
+                remove(button)
+            except Exception:
+                pass
 
     def click_fire(self):
         while 1:
@@ -342,7 +359,9 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
         :return:
         """
         logger.info('Click add to invite friend')
-        # 点击＋号
+        # 点击＋号；房间已满时邀请弹窗会直接关闭，不能无限等待
+        open_timer = Timer(6)
+        open_timer.start()
         while 1:
             self.screenshot()
             if self.appear(self.I_LOAD_FRIEND):
@@ -355,6 +374,9 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
                 continue
             if self.appear_then_click(self.I_ADD_SEA, interval=1):
                 continue
+            if open_timer.reached():
+                logger.warning('Invite friend page not open, maybe room is full')
+                return False
 
         friend_class = []
         class_ocr = [self.O_F_LIST_1, self.O_F_LIST_2, self.O_F_LIST_3, self.O_F_LIST_4]
@@ -489,7 +511,24 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
             success = self.invite_friend(config.friend_2, config.find_mode)
             if not success:
                 logger.warning('Invite friend 2 failed')
+        self._clear_invite_click_record()
         sleep(0.5)
+
+    def _clear_invite_click_record(self):
+        """邀请流程会周期性重复点击同一按钮，清理点击记录避免误判 GameTooManyClick。"""
+        device = getattr(self, 'device', None)
+        remove = getattr(device, 'click_record_remove', None)
+        if remove is None:
+            return
+        for button in (
+            self.I_ADD_2, self.I_ADD_5_4, self.I_ADD_SEA,
+            self.I_FLAG_1_OFF, self.I_FLAG_2_OFF, self.I_FLAG_3_OFF, self.I_FLAG_4_OFF,
+            self.I_INVITE_ENSURE,
+        ):
+            try:
+                remove(button)
+            except Exception:
+                pass
 
     def invite_again(self, default_invite: bool=True) -> bool:
         """
@@ -649,8 +688,7 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
             if self.is_in_room(is_screenshot=False):
                 if self.timer_emoji.reached():
                     self.timer_emoji.reset()
-                    self.appear_then_click(self.I_GI_EMOJI_1)
-                    self.appear_then_click(self.I_GI_EMOJI_2)
+                    self._click_wait_emoji()
                 continue
 
             # 不在房间：只有确认进入战斗/准备界面才认为开战了，避免房间转场被误判成开战
