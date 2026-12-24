@@ -297,6 +297,16 @@ export interface DeviceOptions {
   adb: AdbDeviceState
 }
 
+export interface EmulatorCleanupResult {
+  success: boolean
+  elevated: boolean
+  stopped_instances: string[]
+  stopped_services: Array<{ name: string; display_name: string }>
+  killed_processes: Array<{ pid: number; name: string }>
+  failed: Array<{ target: string; error: string }>
+  remaining_processes: Array<{ pid: number; name: string }>
+}
+
 export interface PayloadVersion {
   version: string
   path: string

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core"
 import type { TranslationMap } from "@/lib/i18n"
-import type { BackendInfo, DeploySettings, DeviceBindingInfo, DeviceOptions, DeviceStatus, HealthInfo, LogTail, LoopPlan, LoopState, RestPayload, RestSchedule, ScheduleCard, SchedulePayload, ScheduleWindow, ScriptMenu, StatsPayload, TaskConfig, TaskSummaryMap, TeamConfig, TeamPayload } from "@/types"
+import type { BackendInfo, DeploySettings, DeviceBindingInfo, DeviceOptions, DeviceStatus, EmulatorCleanupResult, HealthInfo, LogTail, LoopPlan, LoopState, RestPayload, RestSchedule, ScheduleCard, SchedulePayload, ScheduleWindow, ScriptMenu, StatsPayload, TaskConfig, TaskSummaryMap, TeamConfig, TeamPayload } from "@/types"
 
 const isTauri = "__TAURI_INTERNALS__" in window
 let apiBasePromise: Promise<string> | undefined
@@ -120,6 +120,8 @@ export const api = {
     request<DeviceOptions>(`/device/options?instance=${encodeURIComponent(instance)}`),
   launchDevice: (instance: string) =>
     request<{ success: boolean }>(`/device/launch?instance=${encodeURIComponent(instance)}`, { method: "POST" }),
+  stopAllEmulators: () =>
+    request<EmulatorCleanupResult>("/device/emulators/stop-all", { method: "POST" }),
   deviceFrame: async (instance: string) => {
     const response = await fetch(`${await apiBase()}/device/frame?instance=${encodeURIComponent(instance)}`)
     if (!response.ok) {

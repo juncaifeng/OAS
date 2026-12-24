@@ -406,3 +406,41 @@ async def device_launch(instance: str):
 
     success = await run_in_threadpool(launch)
     return {"success": bool(success)}
+
+
+@device_app.post("/emulators/stop-all")
+async def device_stop_all_emulators():
+    """全局关闭所有模拟器：先停止运行中的 OAS 实例，再结束模拟器进程与服务。"""
+    from module.device.emulator_cleanup import cleanup_emulators
+    from module.server.script_process import ScriptState
+
+    stopped_instances: list[str] = []
+    instance_errors: list[dict] = []
+    for name, process in list(mm.script_process.items()):
+        child = getattr(process, "_process", None)
+        is_running = process.state != ScriptState.INACTIVE or bool(child is not None and child.is_alive())
+        if not is_running:
+            continue
+        try:
+            await process.stop()
+            stopped_instances.append(name)
+        except Exception as error:
+            instance_errors.append({"target": f"instance:{name}", "error": str(error)})
+
+    try:
+        result = await run_in_threadpool(cleanup_emulators)
+    except Exception as error:
+        result = {
+            "success": False,
+            "elevated": False,
+            "stopped_services": [],
+            "killed_processes": [],
+            "failed": [],
+            "remaining_processes": [],
+        }
+        instance_errors.append({"target": "emulator-cleanup", "error": str(error)})
+
+    result["stopped_instances"] = stopped_instances
+    result["failed"] = instance_errors + list(result.get("failed") or [])
+    result["success"] = bool(result.get("success")) and not instance_errors
+    return result

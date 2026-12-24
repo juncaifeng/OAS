@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react"
-import { Bot, CalendarDays, CirclePlus, Gauge, LayoutDashboard, ListChecks, LoaderCircle, Lock, PenTool, Plug, RefreshCw, Settings, Sparkles } from "lucide-react"
+import { Bot, CalendarDays, CirclePlus, Gauge, LayoutDashboard, ListChecks, LoaderCircle, Lock, PenTool, Plug, PowerOff, RefreshCw, Settings, Sparkles } from "lucide-react"
 import { AnnotatorView } from "@/components/annotator-view"
 import { Dashboard } from "@/components/dashboard"
+import { EmulatorCleanupDialog } from "@/components/emulator-cleanup-dialog"
 import { DeviceGate, DeviceView } from "@/components/device-view"
 import { InstanceManager } from "@/components/instance-manager"
 import { ScheduledView } from "@/components/scheduled-view"
@@ -51,6 +52,7 @@ export default function App() {
   const [translations, setTranslations] = useState<TranslationMap>({})
   const [selectedTask, setSelectedTask] = useState("")
   const [loadError, setLoadError] = useState<string>()
+  const [cleanupOpen, setCleanupOpen] = useState(false)
   const backend = useBackend()
   const stream = useInstanceStream(instance)
   const device = useDeviceStatus(instance, 5000)
@@ -138,7 +140,10 @@ export default function App() {
     <main className="flex min-w-0 flex-1 flex-col">
       <header className="flex h-[76px] shrink-0 items-center justify-between border-b px-7">
         <div><h1 className="text-lg font-semibold">{activeLabel}</h1><p className="mt-0.5 text-xs text-muted-foreground">阴阳师自动化控制台</p></div>
-        <div className="flex items-center gap-3">{deviceStatus && <Badge variant="outline">{deviceStatus.mode === "desktop" ? "PC 客户端" : "模拟器 ADB"}</Badge>}<Badge variant={badge.variant}>{badge.label}</Badge><span className="text-xs text-muted-foreground">{instance || "未选择实例"}</span></div>
+        <div className="flex items-center gap-3">
+          <Button variant="outline" size="sm" disabled={!backend.health} onClick={() => setCleanupOpen(true)} title="停止所有实例并结束模拟器进程与服务"><PowerOff />关闭所有模拟器</Button>
+          {deviceStatus && <Badge variant="outline">{deviceStatus.mode === "desktop" ? "PC 客户端" : "模拟器 ADB"}</Badge>}<Badge variant={badge.variant}>{badge.label}</Badge><span className="text-xs text-muted-foreground">{instance || "未选择实例"}</span>
+        </div>
       </header>
       {(loadError || backend.error) && <div className="mx-7 mt-4 flex items-center justify-between rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"><span className="truncate">{loadError ?? backend.error}</span><Button variant="ghost" size="sm" onClick={() => { void backend.refresh(); void load() }}>重试</Button></div>}
       <div className={`min-h-0 flex-1 overflow-y-auto ${page === "tools" ? "p-0" : "p-7"}`}>
@@ -159,6 +164,7 @@ export default function App() {
         </>}
       </div>
     </main>
+    <EmulatorCleanupDialog open={cleanupOpen} onOpenChange={setCleanupOpen} onDone={() => { void device.refresh() }} />
   </div>
 }
 
