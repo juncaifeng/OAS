@@ -89,6 +89,7 @@ class Script:
         self._team_state: dict = {'status': 'idle', 'task': '', 'task_started': ''}
         self._team_last_epoch: str = ''
         self._team_last_task: str = ''
+        self._team_last_realm_run: float = 0.0
         self._team_heartbeat_thread: Thread = None
         self._team_cache: dict = {'role': 'none', 'team_code': '', 'leader_config': ''}
         trim_history(config_name)
@@ -1023,7 +1024,38 @@ class Script:
                 self._loop_sleep(2)
             return True
 
-        # 队长在跑单人日程：队员只上报状态并待命，不主动跑自己的个人日程/sync break
+        # 受限并行：仅当队长在打个人突破时，队员并行执行自己的个人突破一次并带冷却，
+        # 避免恢复之前广泛主动执行个人日程/sync break 造成的重启连锁。
+        if key == 'realm_raid' and getattr(cfg, 'sync_break', True):
+            follow_key = f'solo:{key}'
+            now_ts = time.time()
+            same_epoch = (
+                getattr(self, '_team_last_task', '') == follow_key
+                and getattr(self, '_team_last_epoch', '') == epoch
+            )
+            in_cooldown = now_ts - float(getattr(self, '_team_last_realm_run', 0.0) or 0.0) < 300
+            if same_epoch or in_cooldown:
+                if self._team_state.get('status') != 'standby':
+                    self._team_write('standby', '', '')
+                self._loop_sleep(5)
+                return True
+            task_model = getattr(self.config.model, key, None)
+            scheduler = getattr(task_model, 'scheduler', None)
+            if scheduler is not None and not getattr(scheduler, 'enable', False):
+                logger.info(f'Team follower: leader `{leader_name}` runs `{task}`, but own schedule is disabled')
+                if self._team_state.get('status') != 'standby':
+                    self._team_write('standby', '', '')
+                self._loop_sleep(5)
+                return True
+            self._team_last_task = follow_key
+            self._team_last_epoch = epoch
+            self._team_last_realm_run = now_ts
+            logger.info(f'Team follower: leader `{leader_name}` runs solo `{task}`, run own `{task}` in parallel once')
+            self._loop_run_task(task)
+            self._loop_sleep(2)
+            return True
+
+        # 其他单人日程：队员只上报状态并待命，不主动执行
         if self._team_state.get('status') != 'standby':
             self._team_write('standby', '', '')
         self._loop_sleep(5)

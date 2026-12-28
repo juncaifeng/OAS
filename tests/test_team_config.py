@@ -334,3 +334,82 @@ def test_member_reports_ready_without_running_own_pending_schedule(monkeypatch):
 
     assert Script._team_follow(fake) is True
     assert fake.calls == [("write", "ready"), ("sleep", 2)]
+
+def _realm_raid_fake(scheduler_enable=True):
+    from types import SimpleNamespace
+    from tasks.Script.config_team import TeamConfig, TeamRole
+
+    class Fake:
+        config_name = "oas1"
+
+        def __init__(self):
+            self.calls = []
+            self.config = SimpleNamespace(
+                model=SimpleNamespace(
+                    realm_raid=SimpleNamespace(scheduler=SimpleNamespace(enable=scheduler_enable))
+                )
+            )
+            self._team_state = {"status": "ready", "task": "", "task_started": ""}
+            self._team_last_task = ""
+            self._team_last_epoch = ""
+            self._team_last_realm_run = 0.0
+
+        def _team_role(self):
+            return "member"
+
+        def _team_cfg(self):
+            return TeamConfig(role=TeamRole.MEMBER, leader_config="oas3", sync_break=True)
+
+        def _team_code(self):
+            return "oas2"
+
+        def _team_write(self, status=None, task=None, task_started=None):
+            self.calls.append(("write", status))
+            if status is not None:
+                self._team_state["status"] = status
+
+        def _loop_run_task(self, task):
+            self.calls.append(("run", task))
+            self._team_state["status"] = "idle"
+            return True
+
+        def _loop_sleep(self, seconds):
+            self.calls.append(("sleep", seconds))
+
+    return Fake()
+
+
+def test_member_runs_own_realm_raid_once_when_leader_runs_it(monkeypatch):
+    import script as script_module
+    from script import Script
+
+    fake = _realm_raid_fake(scheduler_enable=True)
+    leader = {"oas3": {"config": "oas3", "role": "leader", "status": "running",
+                       "task": "RealmRaid", "task_started": "t1", "valid": True}}
+    monkeypatch.setattr(script_module, "read_team", lambda code: leader)
+
+    assert Script._team_follow(fake) is True
+    assert fake.calls == [("run", "RealmRaid"), ("sleep", 2)]
+
+    fake.calls.clear()
+    assert Script._team_follow(fake) is True
+    assert fake.calls == [("write", "standby"), ("sleep", 5)]
+
+    # 新任务周期但仍在 5 分钟冷却内：不重复触发
+    fake.calls.clear()
+    leader["oas3"]["task_started"] = "t2"
+    assert Script._team_follow(fake) is True
+    assert fake.calls == [("sleep", 5)]
+
+
+def test_member_skips_realm_raid_when_own_scheduler_disabled(monkeypatch):
+    import script as script_module
+    from script import Script
+
+    fake = _realm_raid_fake(scheduler_enable=False)
+    leader = {"oas3": {"config": "oas3", "role": "leader", "status": "running",
+                       "task": "RealmRaid", "task_started": "t1", "valid": True}}
+    monkeypatch.setattr(script_module, "read_team", lambda code: leader)
+
+    assert Script._team_follow(fake) is True
+    assert fake.calls == [("write", "standby"), ("sleep", 5)]
